@@ -2,21 +2,21 @@
 
 import argparse
 import math
-import re
 import time
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import datetime
 from typing import TypeAlias, cast
 
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
+from .acquisition import DEFAULT_SLEEP_SECONDS, is_rate_limit_error, validate_date_range, validate_sleep
 from .db import connect
 
 SOURCE: str = "akshare.fund_exchange_nav_hist_em"
 
 DEFAULT_START_DATE: str = "20000101"
-DEFAULT_SLEEP: float = 1.5
+DEFAULT_SLEEP: float = DEFAULT_SLEEP_SECONDS
 
 REQUIRED_COLUMNS: list[str] = [
     "净值日期",
@@ -48,19 +48,6 @@ DO UPDATE SET
     source = excluded.source,
     updated_at = CURRENT_TIMESTAMP;
 """
-
-
-def validate_date(value: str) -> str:
-    """校验YYYYMMDD日期格式。"""
-    if not re.fullmatch(r"\d{8}", value):
-        raise ValueError(f"日期格式错误：{value}，应为YYYYMMDD")
-
-    parsed_date: date = datetime.strptime(
-        value,
-        "%Y%m%d",
-    ).date()
-
-    return parsed_date.strftime("%Y%m%d")
 
 
 def normalize_nav_date(value: object) -> str:
@@ -224,24 +211,23 @@ def main() -> None:
         "--sleep",
         type=float,
         default=DEFAULT_SLEEP,
-        help="每只ETF请求间隔秒数，默认1.5秒",
+        help="每只ETF请求间隔秒数，默认2秒",
     )
 
     args = parser.parse_args()
 
     try:
-        start_date: str = validate_date(cast(str, args.start_date))
-        end_date: str = validate_date(cast(str, args.end_date))
+        start_date, end_date = validate_date_range(
+            cast(str, args.start_date),
+            cast(str, args.end_date),
+        )
     except ValueError as exc:
         parser.error(str(exc))
 
-    sleep_seconds: float = cast(float, args.sleep)
-
-    if date.fromisoformat(f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}") < date.fromisoformat(f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"):
-        parser.error("结束日期不能早于开始日期")
-
-    if sleep_seconds < 0:
-        parser.error("--sleep不能小于0")
+    try:
+        sleep_seconds: float = validate_sleep(cast(float, args.sleep))
+    except ValueError as exc:
+        parser.error(str(exc))
 
     codes: list[str] = load_etf_codes()
 
@@ -276,6 +262,10 @@ def main() -> None:
         except Exception as exc:
             failed += 1
             print(f"[失败] {code} | {type(exc).__name__}: {exc}")
+            if is_rate_limit_error(exc):
+                print("[限流] 历史净值接口触发限流，已停止后续请求。")
+                print("[限流] 请等待5~10分钟后再重跑；等待期间不要重复调用接口。")
+                break
 
     print("-" * 65)
 
