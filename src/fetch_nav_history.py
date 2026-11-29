@@ -4,7 +4,7 @@ import argparse
 import math
 import time
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from typing import TypeAlias, cast
 
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
