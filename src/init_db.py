@@ -1,0 +1,98 @@
+"""初始化基金轮动 V2.0 数据库表结构与索引。"""
+
+from .db import connect
+
+SCHEMA: str = """
+CREATE TABLE IF NOT EXISTS etf_master (
+    code TEXT PRIMARY KEY,
+    name TEXT,
+    category TEXT,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS daily_quotes (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    open REAL,
+    high REAL,
+    low REAL,
+    close REAL,
+    volume REAL,
+    amount REAL,
+    PRIMARY KEY (code, trade_date)
+);
+
+CREATE TABLE IF NOT EXISTS daily_nav (
+    code TEXT NOT NULL,
+    nav_date TEXT NOT NULL,
+    unit_nav REAL NOT NULL CHECK (unit_nav > 0),
+    accum_nav REAL CHECK (accum_nav IS NULL OR accum_nav > 0),
+    source TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (code, nav_date),
+    FOREIGN KEY (code) REFERENCES etf_master(code) ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_nav_nav_date
+    ON daily_nav (nav_date);
+
+CREATE TABLE IF NOT EXISTS distributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    ex_date TEXT,
+    record_date TEXT,
+    cash_per_unit REAL,
+    announcement_date TEXT,
+    source TEXT
+);
+
+CREATE TABLE IF NOT EXISTS indicators (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    indicator_name TEXT NOT NULL,
+    indicator_value REAL,
+    PRIMARY KEY (code, trade_date, indicator_name)
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    score REAL,
+    signal TEXT,
+    details_json TEXT,
+    PRIMARY KEY (code, trade_date, engine)
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_positions (
+    code TEXT PRIMARY KEY,
+    quantity REAL,
+    cost_per_unit REAL,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def initialize_db() -> None:
+    """初始化全部数据表及索引，重复执行不会破坏已有结构。"""
+    conn = connect()
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def main() -> None:
+    """命令行入口。"""
+    initialize_db()
+    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含 daily_nav）。")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1131 @@
+ 
+==================== FILE: C:\fund-rotation-v2\src\db.py ==================== 
+
+from pathlib import Path
+
+import sqlite3
+
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DB_PATH = ROOT / "data" / "fund_rotation.db"
+
+
+
+def connect():
+
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(DB_PATH)
+
+    conn.execute("PRAGMA foreign_keys=ON")
+
+    return conn
+
+ 
+==================== FILE: C:\fund-rotation-v2\src\fetch_nav.py ==================== 
+"""腾讯财经 ETF 最新净值采集模块。
+
+说明：
+1. 从 etf_master 读取 ETF 基础代码。
+2. 使用腾讯 qt.gtimg.cn 行情接口获取数据。
+3. 解析最新公布单位净值、IOPV 和行情时间。
+4. 当前版本只查询和显示，不写入 daily_nav。
+"""
+
+import argparse
+import re
+import time
+from typing import TypedDict, cast
+
+import requests
+
+from .db import connect
+
+TX_URL: str = "https://qt.gtimg.cn/q="
+DEFAULT_SLEEP: float = 2.0
+
+
+class TencentNav(TypedDict):
+    """腾讯接口返回的 ETF 净值信息。"""
+
+    code: str
+    name: str
+    latest_price: float
+    previous_close: float
+    iopv: float | None
+    published_nav: float | None
+    currency: str
+    quote_time: str
+
+
+def normalize_code(code: str) -> str:
+    """将六位 ETF 代码转换为腾讯市场代码。"""
+    value = code.strip()
+
+    if len(value) != 6 or not value.isdigit():
+        raise ValueError(f"ETF代码格式错误：{code}")
+
+    if value.startswith(("5", "6")):
+        return f"sh{value}"
+
+    if value.startswith(("0", "1", "2", "3")):
+        return f"sz{value}"
+
+    raise ValueError(f"暂不支持的ETF代码：{code}")
+
+
+def parse_float(value: str) -> float | None:
+    """将接口字段转换为浮点数。"""
+    text = value.strip()
+
+    if not text:
+        return None
+
+    try:
+        result = float(text)
+    except ValueError:
+        return None
+
+    if result <= 0:
+        return None
+
+    return result
+
+
+def parse_tencent_line(line: str, code: str) -> TencentNav:
+    """解析腾讯接口返回的一只ETF行情数据。"""
+    match = re.search(r'="(.*)";?$', line.strip())
+
+    if match is None:
+        raise ValueError(f"{code} 腾讯接口返回格式错误")
+
+    fields = match.group(1).split("~")
+
+    if len(fields) <= 82:
+        raise ValueError(f"{code} 腾讯接口字段数量不足")
+
+    if fields[2] != code:
+        raise ValueError(f"{code} 返回代码不匹配")
+
+    latest_price = parse_float(fields[3])
+    previous_close = parse_float(fields[4])
+
+    if latest_price is None or previous_close is None:
+        raise ValueError(f"{code} 最新价格或昨收价格无效")
+
+    quote_time = fields[30].strip()
+
+    if not re.fullmatch(r"\d{14}", quote_time):
+        raise ValueError(f"{code} 行情时间格式错误：{quote_time}")
+
+    iopv = parse_float(fields[78])
+    published_nav = parse_float(fields[81])
+    currency = fields[82].strip()
+
+    return {
+        "code": code,
+        "name": fields[1].strip(),
+        "latest_price": latest_price,
+        "previous_close": previous_close,
+        "iopv": iopv,
+        "published_nav": published_nav,
+        "currency": currency,
+        "quote_time": quote_time,
+    }
+
+
+def fetch_nav(codes: list[str]) -> list[TencentNav]:
+    """批量获取腾讯 ETF 最新净值信息。"""
+    if not codes:
+        raise ValueError("ETF代码列表不能为空")
+
+    market_codes = [normalize_code(code) for code in codes]
+    url = TX_URL + ",".join(market_codes)
+
+    response = requests.get(
+        url,
+        timeout=15,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    response.raise_for_status()
+    response.encoding = "gbk"
+
+    lines = response.text.strip().splitlines()
+    results: list[TencentNav] = []
+
+    for code in codes:
+        market_code = normalize_code(code)
+        prefix = f"v_{market_code}="
+
+        matched_line = next(
+            (line for line in lines if line.startswith(prefix)),
+            None,
+        )
+
+        if matched_line is None:
+            raise ValueError(f"{code} 腾讯接口没有返回数据")
+
+        results.append(parse_tencent_line(matched_line, code))
+
+    return results
+
+
+def load_etf_codes() -> list[str]:
+    """从ETF基础资料表读取全部ETF代码。"""
+    conn = connect()
+
+    try:
+        rows = cast(
+            list[tuple[object, ...]],
+            conn.execute("SELECT code FROM etf_master ORDER BY category, code").fetchall(),
+        )
+    finally:
+        conn.close()
+
+    codes: list[str] = [str(row[0]) for row in rows]
+
+    if not codes:
+        raise RuntimeError("etf_master 中没有ETF，请先初始化ETF基础资料")
+
+    return codes
+
+
+def main() -> None:
+    """命令行入口。"""
+    parser = argparse.ArgumentParser(description="基金轮动 V2.0 腾讯ETF最新净值采集")
+
+    _ = parser.add_argument(
+        "--codes",
+        nargs="+",
+        default=None,
+        help="指定ETF代码，例如510720 159547 159201",
+    )
+
+    _ = parser.add_argument(
+        "--sleep",
+        type=float,
+        default=DEFAULT_SLEEP,
+        help="请求间隔秒数，默认2秒",
+    )
+
+    args = parser.parse_args()
+
+    codes = cast(list[str] | None, args.codes)
+    sleep_seconds = cast(float, args.sleep)
+
+    if sleep_seconds < 0:
+        parser.error("--sleep 不能小于0")
+
+    target_codes = codes if codes is not None else load_etf_codes()
+
+    print("=" * 55)
+    print("基金轮动 V2.0 - 腾讯ETF最新净值采集")
+    print("=" * 55)
+
+    success = 0
+    failed = 0
+
+    for index, code in enumerate(target_codes):
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records = fetch_nav([code])
+
+            for item in records:
+                print(f"[成功] {item['code']} | {item['name']}")
+                print(f"  最新交易价：{item['latest_price']}")
+                print(f"  IOPV：{item['iopv']}")
+                print(f"  最新公布单位净值：{item['published_nav']}")
+                print(f"  货币：{item['currency']}")
+                print(f"  行情时间：{item['quote_time']}")
+
+            success += 1
+
+        except Exception as exc:
+            failed += 1
+            print(f"[失败] {code}：{type(exc).__name__}: {exc}")
+
+    print("=" * 55)
+    print(f"成功：{success}只")
+    print(f"失败：{failed}只")
+    print("[提示] 当前版本只查询，不写入 daily_nav。")
+    print("采集结束。")
+
+
+if __name__ == "__main__":
+    main()
+ 
+==================== FILE: C:\fund-rotation-v2\src\fetch_nav_history.py ==================== 
+"""基金轮动 V2.0 - ETF历史净值采集与SQLite入库模块。"""
+
+import argparse
+import math
+import re
+import time
+from collections.abc import Iterable
+from datetime import date, datetime
+from typing import TypeAlias, cast
+
+import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
+import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
+
+from .db import connect
+
+SOURCE: str = "akshare.fund_exchange_nav_hist_em"
+
+DEFAULT_START_DATE: str = "20000101"
+DEFAULT_SLEEP: float = 1.5
+
+REQUIRED_COLUMNS: list[str] = [
+    "净值日期",
+    "单位净值",
+    "累计净值",
+]
+
+NavRecord: TypeAlias = tuple[
+    str,
+    str,
+    float,
+    float | None,
+    str,
+]
+
+_UPSERT_NAV_SQL: str = """
+INSERT INTO daily_nav (
+    code,
+    nav_date,
+    unit_nav,
+    accum_nav,
+    source
+)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(code, nav_date)
+DO UPDATE SET
+    unit_nav = excluded.unit_nav,
+    accum_nav = excluded.accum_nav,
+    source = excluded.source,
+    updated_at = CURRENT_TIMESTAMP;
+"""
+
+
+def validate_date(value: str) -> str:
+    """校验YYYYMMDD日期格式。"""
+    if not re.fullmatch(r"\d{8}", value):
+        raise ValueError(f"日期格式错误：{value}，应为YYYYMMDD")
+
+    parsed_date: date = datetime.strptime(
+        value,
+        "%Y%m%d",
+    ).date()
+
+    return parsed_date.strftime("%Y%m%d")
+
+
+def normalize_nav_date(value: object) -> str:
+    """将净值日期转换为YYYY-MM-DD。"""
+    text: str = str(value).strip()
+
+    parsed_date: date = date.fromisoformat(text[:10])
+
+    return parsed_date.isoformat()
+
+
+def parse_nav_value(
+    value: object,
+    field_name: str,
+    allow_none: bool = False,
+) -> float | None:
+    """校验净值数值。"""
+    if bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+        if allow_none:
+            return None
+        raise ValueError(f"{field_name}不能为空")
+
+    result: float = float(cast(float | str | int, value))
+
+    if not math.isfinite(result) or result <= 0:
+        if allow_none and (math.isnan(result) or result == 0):
+            return None
+        raise ValueError(f"{field_name}数值无效：{value}")
+
+    return result
+
+
+def load_etf_codes() -> list[str]:
+    """从ETF基础资料表读取全部ETF代码。"""
+    conn = connect()
+
+    try:
+        rows = cast(
+            list[tuple[object, ...]],
+            conn.execute("""
+                SELECT code
+                FROM etf_master
+                ORDER BY category, code
+                """).fetchall(),
+        )
+    finally:
+        conn.close()
+
+    codes: list[str] = [str(row[0]) for row in rows]
+
+    if not codes:
+        raise RuntimeError("etf_master中没有ETF，请先初始化ETF基础资料")
+
+    return codes
+
+
+def fetch_one_etf(
+    code: str,
+    start_date: str,
+    end_date: str,
+) -> list[NavRecord]:
+    """获取一只ETF的历史正式净值。"""
+    df: pd.DataFrame = ak.fund_exchange_nav_hist_em(
+        fund=code,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+    if df.empty:
+        raise ValueError("接口没有返回历史净值")
+
+    missing_columns: list[str] = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+
+    if missing_columns:
+        raise ValueError(f"接口缺少必要字段：{missing_columns}")
+
+    nav_df = cast(
+        pd.DataFrame,
+        df.loc[:, REQUIRED_COLUMNS].copy(),
+    )
+
+    records: list[NavRecord] = []
+
+    rows_iter = cast(
+        Iterable[tuple[object, ...]],
+        nav_df.itertuples(index=False, name=None),
+    )
+
+    for row in rows_iter:
+        nav_date: str = normalize_nav_date(row[0])
+
+        unit_nav_value: float | None = parse_nav_value(
+            row[1],
+            "单位净值",
+        )
+
+        accum_nav_value: float | None = parse_nav_value(
+            row[2],
+            "累计净值",
+            allow_none=True,
+        )
+
+        if unit_nav_value is None:
+            raise ValueError(f"{nav_date}单位净值无效")
+
+        records.append((
+            code,
+            nav_date,
+            unit_nav_value,
+            accum_nav_value,
+            SOURCE,
+        ))
+
+    if not records:
+        raise ValueError("没有有效的历史净值记录")
+
+    return records
+
+
+def save_nav_records(records: list[NavRecord]) -> None:
+    """批量写入历史净值，发生异常时整体回滚。"""
+    if not records:
+        raise ValueError("没有可写入的净值记录")
+
+    conn = connect()
+
+    try:
+        _ = conn.executemany(
+            _UPSERT_NAV_SQL,
+            records,
+        )
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
+
+
+def main() -> None:
+    """命令行入口。"""
+    parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史净值采集与入库")
+
+    _ = parser.add_argument(
+        "--start-date",
+        type=str,
+        default=DEFAULT_START_DATE,
+        help="开始日期，格式YYYYMMDD，默认20000101",
+    )
+
+    _ = parser.add_argument(
+        "--end-date",
+        type=str,
+        default=datetime.now().strftime("%Y%m%d"),
+        help="结束日期，格式YYYYMMDD，默认今天",
+    )
+
+    _ = parser.add_argument(
+        "--sleep",
+        type=float,
+        default=DEFAULT_SLEEP,
+        help="每只ETF请求间隔秒数，默认1.5秒",
+    )
+
+    args = parser.parse_args()
+
+    try:
+        start_date: str = validate_date(cast(str, args.start_date))
+        end_date: str = validate_date(cast(str, args.end_date))
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    sleep_seconds: float = cast(float, args.sleep)
+
+    if date.fromisoformat(f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}") < date.fromisoformat(f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"):
+        parser.error("结束日期不能早于开始日期")
+
+    if sleep_seconds < 0:
+        parser.error("--sleep不能小于0")
+
+    codes: list[str] = load_etf_codes()
+
+    print("=" * 65)
+    print("基金轮动 V2.0 - ETF历史净值采集")
+    print(f"数据源：{SOURCE}")
+    print(f"AKShare版本：{ak.__version__}")
+    print(f"ETF数量：{len(codes)}")
+    print(f"净值日期：{start_date} 至 {end_date}")
+    print("=" * 65)
+
+    all_records: list[NavRecord] = []
+    success: int = 0
+    failed: int = 0
+
+    for index, code in enumerate(codes):
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records: list[NavRecord] = fetch_one_etf(
+                code,
+                start_date,
+                end_date,
+            )
+
+            all_records.extend(records)
+            success += 1
+
+            print(f"[成功] {code} | 获取 {len(records)} 条历史净值")
+
+        except Exception as exc:
+            failed += 1
+            print(f"[失败] {code} | {type(exc).__name__}: {exc}")
+
+    print("-" * 65)
+
+    if all_records:
+        try:
+            save_nav_records(all_records)
+            print(f"[成功] SQLite批量入库完成：{len(all_records)}条记录")
+        except Exception as exc:
+            print(f"[失败] SQLite批量入库失败：{type(exc).__name__}: {exc}")
+            raise
+    else:
+        print("[提示] 没有有效记录，本次未写入数据库。")
+
+    print("=" * 65)
+    print(f"ETF采集成功：{success}只")
+    print(f"ETF采集失败：{failed}只")
+    print(f"待入库记录：{len(all_records)}条")
+    print("[提示] 重复运行采用UPSERT，不会产生重复主键记录。")
+    print("采集结束。")
+
+
+if __name__ == "__main__":
+    main()
+ 
+==================== FILE: C:\fund-rotation-v2\src\fetch_quotes.py ==================== 
+import argparse
+import time
+from datetime import datetime
+from collections.abc import Sequence
+from typing import TypeAlias, cast
+
+import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
+import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
+
+from .db import connect
+
+QuoteRecord: TypeAlias = tuple[
+    str, str, float, float, float, float, float | None, float | None
+]
+
+
+def is_rate_limit_error(exc: Exception) -> bool:
+    """判断是否为行情接口的临时限流错误。"""
+    name = type(exc).__name__
+    return "RateLimit" in name or "限流" in str(exc)
+
+
+_TX_COLUMN_MAP = {
+    "date": "日期",
+    "open": "开盘",
+    "high": "最高",
+    "low": "最低",
+    "close": "收盘",
+    "volume": "成交量",
+    "amount": "成交额",
+}
+
+
+def to_tx_symbol(code: str) -> str:
+    """把 6 位 ETF 代码转换成腾讯源需要的 sh/sz 前缀格式。"""
+    prefix = "sh" if code.startswith(("5", "6")) else "sz"
+    return f"{prefix}{code}"
+
+
+def fetch_from_tencent(code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """从腾讯财经获取日线行情，并统一列名为中文。"""
+    df = ak.stock_zh_a_hist_tx(
+        symbol=to_tx_symbol(code),
+        start_date=start_date,
+        end_date=end_date,
+        adjust="",
+    )
+    return df.rename(columns=_TX_COLUMN_MAP)
+
+
+def fetch_from_eastmoney(code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """从东方财富获取日线行情。"""
+    return ak.fund_etf_hist_em(
+        symbol=code,
+        period="daily",
+        start_date=start_date,
+        end_date=end_date,
+        adjust="",
+    )
+
+
+def to_float(value: object) -> float | None:
+    """将行情数值安全转换为float，缺失值返回None。"""
+    if value is None or bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+        return None
+    return float(cast(str | float | int, value))
+
+
+def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
+    """获取单只ETF历史行情，优先腾讯源，失败后回退东方财富。"""
+    df = pd.DataFrame()
+    try:
+        df = fetch_from_tencent(code, start_date, end_date)
+    except Exception as exc:
+        print(f"[提示] 腾讯源获取 {code} 失败，改用东方财富：{type(exc).__name__}: {exc}")
+
+    if df.empty:
+        df = fetch_from_eastmoney(code, start_date, end_date)
+
+    if df.empty:
+        return []
+
+    required = ["日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"]
+
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        raise ValueError(f"行情字段缺失：{missing}")
+
+    records: list[QuoteRecord] = []
+
+    for _, row in df.iterrows():
+        raw_date = cast(object, row["日期"])
+        if bool(pd.isna(raw_date)):  # pyright: ignore[reportUnknownMemberType]
+            continue
+
+        trade_date = pd.to_datetime(str(raw_date), errors="coerce")  # pyright: ignore[reportUnknownMemberType]
+        if trade_date is pd.NaT:
+            continue
+
+        open_price = to_float(cast(object, row["开盘"]))
+        high_price = to_float(cast(object, row["最高"]))
+        low_price = to_float(cast(object, row["最低"]))
+        close_price = to_float(cast(object, row["收盘"]))
+
+        # OHLC任一缺失时跳过，避免写入不完整行情
+        if (
+            open_price is None
+            or high_price is None
+            or low_price is None
+            or close_price is None
+        ):
+            continue
+
+        records.append(
+            (
+                code,
+                trade_date.strftime("%Y-%m-%d"),
+                open_price,
+                high_price,
+                low_price,
+                close_price,
+                to_float(cast(object, row["成交量"])),
+                to_float(cast(object, row["成交额"])),
+            )
+        )
+
+    return records
+
+
+def save_quotes(records: Sequence[QuoteRecord]) -> int:
+    """批量写入数据库，重复日期自动更新。"""
+    if not records:
+        return 0
+
+    conn = connect()
+
+    try:
+        _ = conn.executemany(
+            """
+            INSERT INTO daily_quotes (
+                code, trade_date, open, high, low,
+                close, volume, amount
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(code, trade_date) DO UPDATE SET
+                open = excluded.open,
+                high = excluded.high,
+                low = excluded.low,
+                close = excluded.close,
+                volume = excluded.volume,
+                amount = excluded.amount
+            """, records)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return len(records)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史行情采集")
+
+    _ = parser.add_argument("--start", default="20260101", help="开始日期，例如20260101")
+
+    _ = parser.add_argument("--end", default=datetime.now().strftime("%Y%m%d"), help="结束日期，例如20261121")
+
+    _ = parser.add_argument("--sleep", type=float, default=2.0, help="每次请求之间的间隔秒数，默认2秒")
+
+    args = parser.parse_args()
+
+    start = cast(str, args.start)
+    end = cast(str, args.end)
+    sleep_seconds = cast(float, args.sleep)
+
+    if (
+        len(start) != 8
+        or not start.isdigit()
+        or len(end) != 8
+        or not end.isdigit()
+        or start > end
+    ):
+        parser.error("日期格式必须为YYYYMMDD，且开始日期不能晚于结束日期")
+
+    conn = connect()
+
+    try:
+        etfs = cast(
+            list[tuple[str]],
+            conn.execute("SELECT code FROM etf_master ORDER BY category, code").fetchall(),
+        )
+    finally:
+        conn.close()
+
+    if len(etfs) != 10:
+        raise RuntimeError(f"数据库应有10只ETF，当前查询到{len(etfs)}只，请先检查基础资料")
+
+    print("=" * 50)
+    print("基金轮动 V2.0 - ETF历史行情采集")
+    print(f"采集区间：{start} 至 {end}")
+    print("=" * 50)
+
+    total = 0
+    success = 0
+    failed = 0
+    rate_limited = False
+
+    for index, item in enumerate(etfs):
+        code = item[0]
+
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records = fetch_one(code, start, end)
+
+            count = save_quotes(records)
+            total += count
+            success += 1
+
+            print(f"[成功] {code}：写入/更新 {count} 条")
+
+        except Exception as exc:
+            failed += 1
+            print(f"[失败] {code}：{type(exc).__name__}: {exc}")
+
+            if is_rate_limit_error(exc):
+                rate_limited = True
+                print("[限流] 东方财富接口被临时限流，已停止后续请求。")
+                print("[限流] 请等待 5~10 分钟后再重跑；等待期间不要重复调用该接口。")
+                break
+
+    print("=" * 50)
+    print(f"成功ETF：{success}只")
+    print(f"失败ETF：{failed}只")
+    print(f"行情记录：{total}条")
+    if rate_limited:
+        print("[提示] 已写入的数据不受影响，重跑时会按 (code, trade_date) 自动更新。")
+    print("行情采集结束。")
+
+
+if __name__ == "__main__":
+    main()
+ 
+==================== FILE: C:\fund-rotation-v2\src\init_db.py ==================== 
+"""初始化基金轮动 V2.0 数据库表结构与索引。"""
+
+from .db import connect
+
+SCHEMA: str = """
+CREATE TABLE IF NOT EXISTS etf_master (
+    code TEXT PRIMARY KEY,
+    name TEXT,
+    category TEXT,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS daily_quotes (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    open REAL,
+    high REAL,
+    low REAL,
+    close REAL,
+    volume REAL,
+    amount REAL,
+    PRIMARY KEY (code, trade_date)
+);
+
+CREATE TABLE IF NOT EXISTS daily_nav (
+    code TEXT NOT NULL,
+    nav_date TEXT NOT NULL,
+    unit_nav REAL NOT NULL CHECK (unit_nav > 0),
+    accum_nav REAL CHECK (accum_nav IS NULL OR accum_nav > 0),
+    source TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (code, nav_date),
+    FOREIGN KEY (code) REFERENCES etf_master(code) ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_nav_nav_date
+    ON daily_nav (nav_date);
+
+CREATE TABLE IF NOT EXISTS distributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    ex_date TEXT,
+    record_date TEXT,
+    cash_per_unit REAL,
+    announcement_date TEXT,
+    source TEXT
+);
+
+CREATE TABLE IF NOT EXISTS indicators (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    indicator_name TEXT NOT NULL,
+    indicator_value REAL,
+    PRIMARY KEY (code, trade_date, indicator_name)
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    score REAL,
+    signal TEXT,
+    details_json TEXT,
+    PRIMARY KEY (code, trade_date, engine)
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_positions (
+    code TEXT PRIMARY KEY,
+    quantity REAL,
+    cost_per_unit REAL,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def initialize_db() -> None:
+    """初始化全部数据表及索引，重复执行不会破坏已有结构。"""
+    conn = connect()
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def main() -> None:
+    """命令行入口。"""
+    initialize_db()
+    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含 daily_nav）。")
+
+
+if __name__ == "__main__":
+    main() 
+==================== FILE: C:\fund-rotation-v2\src\seed_etfs.py ==================== 
+import json
+from typing import TypedDict, cast
+
+from .db import connect, ROOT
+
+CONFIG_PATH = ROOT / "config" / "etfs.json"
+
+
+class EtfConfig(TypedDict):
+    code: str
+    status: str
+
+
+class Etf(TypedDict):
+    code: str
+    category: str
+    status: str
+
+
+def load_etfs() -> list[Etf]:
+    """读取并检查ETF配置。"""
+    if not CONFIG_PATH.exists():
+        raise FileNotFoundError(f"配置文件不存在：{CONFIG_PATH}")
+
+    with CONFIG_PATH.open("r", encoding="utf-8") as f:
+        config = cast(dict[str, list[EtfConfig]], json.load(f))
+
+    etfs: list[Etf] = []
+
+    for category, items in config.items():
+        if category not in ("fixed_income", "technology"):
+            raise ValueError(f"未知ETF分类：{category}")
+
+        for item in items:
+            code = str(item.get("code", "")).strip()
+            status = item.get("status")
+
+            if not code or len(code) != 6 or not code.isdigit():
+                raise ValueError(f"ETF代码格式错误：{code}")
+
+            if not status:
+                raise ValueError(f"{code} 缺少 status")
+
+            etfs.append({
+                "code": code,
+                "category": category,
+                "status": status,
+            })
+
+    codes = [item["code"] for item in etfs]
+
+    if len(codes) != len(set(codes)):
+        raise ValueError("ETF配置中存在重复代码")
+
+    if len(etfs) != 10:
+        raise ValueError(f"ETF数量应为10只，当前为{len(etfs)}只")
+
+    return etfs
+
+
+def main():
+    etfs = load_etfs()
+
+    with connect() as conn:
+        for etf in etfs:
+            _ = conn.execute(
+                """
+                INSERT INTO etf_master
+                    (code, category, status)
+                VALUES (?, ?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    category = excluded.category,
+                    status = excluded.status,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    etf["code"],
+                    etf["category"],
+                    etf["status"],
+                ),
+            )
+
+    print("=" * 40)
+    print("基金轮动 V2.0 - ETF基础资料初始化")
+    print("=" * 40)
+    print("固定收益ETF：3只")
+    print("科技ETF：7只")
+    print(f"总计初始化：{len(etfs)}只")
+    print("数据库写入成功！")
+
+    for etf in etfs:
+        print(f"{etf['code']} | {etf['category']} | {etf['status']}")
+
+
+if __name__ == "__main__":
+    main()
+ 
+==================== FILE: C:\fund-rotation-v2\src\test.py ==================== 
+"""验证10只ETF历史正式净值接口，不写入数据库。"""
+
+import time
+
+import akshare as ak
+import pandas as pd
+
+ETF_CODES: list[str] = [
+    "159201",
+    "159547",
+    "510720",
+    "159530",
+    "159742",
+    "515880",
+    "516080",
+    "516630",
+    "561910",
+    "588170",
+]
+
+START_DATE: str = "20261117"
+END_DATE: str = "20261120"
+
+REQUIRED_COLUMNS: list[str] = [
+    "净值日期",
+    "单位净值",
+    "累计净值",
+    "日增长率",
+]
+
+
+def main() -> None:
+    """验证全部ETF历史净值数据。"""
+
+    success: int = 0
+    failed: int = 0
+
+    print("=" * 65)
+    print(f"AKShare版本：{ak.__version__}")
+    print("基金轮动 V2.0 - ETF历史净值接口验证")
+    print(f"验证日期：{START_DATE} 至 {END_DATE}")
+    print("=" * 65)
+
+    for index, code in enumerate(ETF_CODES):
+        if index > 0:
+            time.sleep(1.5)
+
+        try:
+            df: pd.DataFrame = ak.fund_exchange_nav_hist_em(
+                fund=code,
+                start_date=START_DATE,
+                end_date=END_DATE,
+            )
+
+            if df.empty:
+                print(f"\n[失败] {code} | 没有返回历史净值")
+                failed += 1
+                continue
+
+            missing_columns: list[str] = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+
+            if missing_columns:
+                print(f"\n[失败] {code} | 缺少字段：{missing_columns}")
+                print(f"实际字段：{list(df.columns)}")
+                failed += 1
+                continue
+
+            nav_df: pd.DataFrame = df.loc[:, REQUIRED_COLUMNS].copy()
+
+            nav_df["单位净值"] = pd.to_numeric(
+                nav_df["单位净值"],
+                errors="coerce",
+            )
+            nav_df["累计净值"] = pd.to_numeric(
+                nav_df["累计净值"],
+                errors="coerce",
+            )
+
+            invalid_rows: pd.Series = (nav_df["净值日期"].isna() | nav_df["单位净值"].isna() | nav_df["累计净值"].isna() | (nav_df["单位净值"] <= 0) | (nav_df["累计净值"] <= 0))
+
+            if invalid_rows.any():
+                print(f"\n[失败] {code} | 存在无效净值记录")
+                print(nav_df.loc[invalid_rows].to_string(index=False))
+                failed += 1
+                continue
+
+            print(f"\n[成功] {code}")
+            print(nav_df.to_string(index=False))
+
+            success += 1
+
+        except Exception as exc:
+            print(f"\n[失败] {code} | "
+                  f"{type(exc).__name__}: {exc}")
+            failed += 1
+
+    print("\n" + "=" * 65)
+    print(f"成功：{success}只")
+    print(f"失败：{failed}只")
+    print("[提示] 本次只查询历史净值，没有写入SQLite。")
+    print("=" * 65)
+
+
+if __name__ == "__main__":
+    main()
+ 
+==================== FILE: C:\fund-rotation-v2\src\__init__.py ==================== 
+
+ 
+==================== FILE: C:\fund-rotation-v2\src\__main__.py ==================== 
+
+def main():
+
+    print("基金轮动 V2.0")
+
+    print("基础项目骨架已部署。")
+
+
+
+if __name__ == "__main__":
+
+    main()
+

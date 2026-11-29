@@ -1,0 +1,15 @@
+git clone -b main https://gitee.com/sdhel/fund-rotation-v2.git
+
+上传
+cd fund-rotation-v2
+git status
+git add .
+git commit -m "优化基金轮动策略参数"
+git push origin main
+
+下载 
+git checkout main
+git pull origin main
+
+
+Get-ChildItem -Filter *.py -Recurse | Where-Object { $_.FullName -notmatch '\\\.venv\\|\\__pycache__\\' } | ForEach-Object { "`n==================== FILE: $($_.FullName) ====================`n"; Get-Content $_.FullName -Raw } | Set-Content -Path all_py_sources.txt -Encoding UTF8

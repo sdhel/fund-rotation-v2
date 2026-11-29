@@ -1,0 +1,26 @@
+
+{
+  "fixed_income": {
+    "dividend_sustainability": 0.25,
+    "max_drawdown": 0.20,
+    "profit_quality_cashflow": 0.15,
+    "dividend_yield_valuation": 0.15,
+    "ma20_ma60": 0.10,
+    "macd": 0.05,
+    "kdj": 0.03,
+    "volatility": 0.07
+  },
+
+  "technology": {
+    "macd": 0.20,
+    "kdj": 0.10,
+    "rsi": 0.10,
+    "moving_averages": 0.15,
+    "relative_strength": 0.15,
+    "volume_turnover": 0.10,
+    "capital_flow": 0.10,
+    "drawdown_volatility": 0.10
+  }
+
+}
+

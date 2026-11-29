@@ -1,0 +1,1149 @@
+﻿
+==================== FILE: C:\fund-rotation-v2\src\db.py ====================
+
+
+from pathlib import Path
+
+import sqlite3
+
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DB_PATH = ROOT / "data" / "fund_rotation.db"
+
+
+
+def connect():
+
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(DB_PATH)
+
+    conn.execute("PRAGMA foreign_keys=ON")
+
+    return conn
+
+
+
+==================== FILE: C:\fund-rotation-v2\src\fetch_nav.py ====================
+
+"""鑵捐璐㈢粡 ETF 鏈€鏂板噣鍊奸噰闆嗘ā鍧椼€?
+
+璇存槑锛?
+1. 浠?etf_master 璇诲彇 ETF 鍩虹浠ｇ爜銆?
+2. 浣跨敤鑵捐 qt.gtimg.cn 琛屾儏鎺ュ彛鑾峰彇鏁版嵁銆?
+3. 瑙ｆ瀽鏈€鏂板叕甯冨崟浣嶅噣鍊笺€両OPV 鍜岃鎯呮椂闂淬€?
+4. 褰撳墠鐗堟湰鍙煡璇㈠拰鏄剧ず锛屼笉鍐欏叆 daily_nav銆?
+"""
+
+import argparse
+import re
+import time
+from typing import TypedDict, cast
+
+import requests
+
+from .db import connect
+
+TX_URL: str = "https://qt.gtimg.cn/q="
+DEFAULT_SLEEP: float = 2.0
+
+
+class TencentNav(TypedDict):
+    """鑵捐鎺ュ彛杩斿洖鐨?ETF 鍑€鍊间俊鎭€?""
+
+    code: str
+    name: str
+    latest_price: float
+    previous_close: float
+    iopv: float | None
+    published_nav: float | None
+    currency: str
+    quote_time: str
+
+
+def normalize_code(code: str) -> str:
+    """灏嗗叚浣?ETF 浠ｇ爜杞崲涓鸿吘璁競鍦轰唬鐮併€?""
+    value = code.strip()
+
+    if len(value) != 6 or not value.isdigit():
+        raise ValueError(f"ETF浠ｇ爜鏍煎紡閿欒锛歿code}")
+
+    if value.startswith(("5", "6")):
+        return f"sh{value}"
+
+    if value.startswith(("0", "1", "2", "3")):
+        return f"sz{value}"
+
+    raise ValueError(f"鏆備笉鏀寔鐨凟TF浠ｇ爜锛歿code}")
+
+
+def parse_float(value: str) -> float | None:
+    """灏嗘帴鍙ｅ瓧娈佃浆鎹负娴偣鏁般€?""
+    text = value.strip()
+
+    if not text:
+        return None
+
+    try:
+        result = float(text)
+    except ValueError:
+        return None
+
+    if result <= 0:
+        return None
+
+    return result
+
+
+def parse_tencent_line(line: str, code: str) -> TencentNav:
+    """瑙ｆ瀽鑵捐鎺ュ彛杩斿洖鐨勪竴鍙狤TF琛屾儏鏁版嵁銆?""
+    match = re.search(r'="(.*)";?$', line.strip())
+
+    if match is None:
+        raise ValueError(f"{code} 鑵捐鎺ュ彛杩斿洖鏍煎紡閿欒")
+
+    fields = match.group(1).split("~")
+
+    if len(fields) <= 82:
+        raise ValueError(f"{code} 鑵捐鎺ュ彛瀛楁鏁伴噺涓嶈冻")
+
+    if fields[2] != code:
+        raise ValueError(f"{code} 杩斿洖浠ｇ爜涓嶅尮閰?)
+
+    latest_price = parse_float(fields[3])
+    previous_close = parse_float(fields[4])
+
+    if latest_price is None or previous_close is None:
+        raise ValueError(f"{code} 鏈€鏂颁环鏍兼垨鏄ㄦ敹浠锋牸鏃犳晥")
+
+    quote_time = fields[30].strip()
+
+    if not re.fullmatch(r"\d{14}", quote_time):
+        raise ValueError(f"{code} 琛屾儏鏃堕棿鏍煎紡閿欒锛歿quote_time}")
+
+    iopv = parse_float(fields[78])
+    published_nav = parse_float(fields[81])
+    currency = fields[82].strip()
+
+    return {
+        "code": code,
+        "name": fields[1].strip(),
+        "latest_price": latest_price,
+        "previous_close": previous_close,
+        "iopv": iopv,
+        "published_nav": published_nav,
+        "currency": currency,
+        "quote_time": quote_time,
+    }
+
+
+def fetch_nav(codes: list[str]) -> list[TencentNav]:
+    """鎵归噺鑾峰彇鑵捐 ETF 鏈€鏂板噣鍊间俊鎭€?""
+    if not codes:
+        raise ValueError("ETF浠ｇ爜鍒楄〃涓嶈兘涓虹┖")
+
+    market_codes = [normalize_code(code) for code in codes]
+    url = TX_URL + ",".join(market_codes)
+
+    response = requests.get(
+        url,
+        timeout=15,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    response.raise_for_status()
+    response.encoding = "gbk"
+
+    lines = response.text.strip().splitlines()
+    results: list[TencentNav] = []
+
+    for code in codes:
+        market_code = normalize_code(code)
+        prefix = f"v_{market_code}="
+
+        matched_line = next(
+            (line for line in lines if line.startswith(prefix)),
+            None,
+        )
+
+        if matched_line is None:
+            raise ValueError(f"{code} 鑵捐鎺ュ彛娌℃湁杩斿洖鏁版嵁")
+
+        results.append(parse_tencent_line(matched_line, code))
+
+    return results
+
+
+def load_etf_codes() -> list[str]:
+    """浠嶦TF鍩虹璧勬枡琛ㄨ鍙栧叏閮‥TF浠ｇ爜銆?""
+    conn = connect()
+
+    try:
+        rows = cast(
+            list[tuple[object, ...]],
+            conn.execute("SELECT code FROM etf_master ORDER BY category, code").fetchall(),
+        )
+    finally:
+        conn.close()
+
+    codes: list[str] = [str(row[0]) for row in rows]
+
+    if not codes:
+        raise RuntimeError("etf_master 涓病鏈塃TF锛岃鍏堝垵濮嬪寲ETF鍩虹璧勬枡")
+
+    return codes
+
+
+def main() -> None:
+    """鍛戒护琛屽叆鍙ｃ€?""
+    parser = argparse.ArgumentParser(description="鍩洪噾杞姩 V2.0 鑵捐ETF鏈€鏂板噣鍊奸噰闆?)
+
+    _ = parser.add_argument(
+        "--codes",
+        nargs="+",
+        default=None,
+        help="鎸囧畾ETF浠ｇ爜锛屼緥濡?10720 159547 159201",
+    )
+
+    _ = parser.add_argument(
+        "--sleep",
+        type=float,
+        default=DEFAULT_SLEEP,
+        help="璇锋眰闂撮殧绉掓暟锛岄粯璁?绉?,
+    )
+
+    args = parser.parse_args()
+
+    codes = cast(list[str] | None, args.codes)
+    sleep_seconds = cast(float, args.sleep)
+
+    if sleep_seconds < 0:
+        parser.error("--sleep 涓嶈兘灏忎簬0")
+
+    target_codes = codes if codes is not None else load_etf_codes()
+
+    print("=" * 55)
+    print("鍩洪噾杞姩 V2.0 - 鑵捐ETF鏈€鏂板噣鍊奸噰闆?)
+    print("=" * 55)
+
+    success = 0
+    failed = 0
+
+    for index, code in enumerate(target_codes):
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records = fetch_nav([code])
+
+            for item in records:
+                print(f"[鎴愬姛] {item['code']} | {item['name']}")
+                print(f"  鏈€鏂颁氦鏄撲环锛歿item['latest_price']}")
+                print(f"  IOPV锛歿item['iopv']}")
+                print(f"  鏈€鏂板叕甯冨崟浣嶅噣鍊硷細{item['published_nav']}")
+                print(f"  璐у竵锛歿item['currency']}")
+                print(f"  琛屾儏鏃堕棿锛歿item['quote_time']}")
+
+            success += 1
+
+        except Exception as exc:
+            failed += 1
+            print(f"[澶辫触] {code}锛歿type(exc).__name__}: {exc}")
+
+    print("=" * 55)
+    print(f"鎴愬姛锛歿success}鍙?)
+    print(f"澶辫触锛歿failed}鍙?)
+    print("[鎻愮ず] 褰撳墠鐗堟湰鍙煡璇紝涓嶅啓鍏?daily_nav銆?)
+    print("閲囬泦缁撴潫銆?)
+
+
+if __name__ == "__main__":
+    main()
+
+
+==================== FILE: C:\fund-rotation-v2\src\fetch_nav_history.py ====================
+
+"""鍩洪噾杞姩 V2.0 - ETF鍘嗗彶鍑€鍊奸噰闆嗕笌SQLite鍏ュ簱妯″潡銆?""
+
+import argparse
+import math
+import re
+import time
+from collections.abc import Iterable
+from datetime import date, datetime
+from typing import TypeAlias, cast
+
+import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
+import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
+
+from .db import connect
+
+SOURCE: str = "akshare.fund_exchange_nav_hist_em"
+
+DEFAULT_START_DATE: str = "20000101"
+DEFAULT_SLEEP: float = 1.5
+
+REQUIRED_COLUMNS: list[str] = [
+    "鍑€鍊兼棩鏈?,
+    "鍗曚綅鍑€鍊?,
+    "绱鍑€鍊?,
+]
+
+NavRecord: TypeAlias = tuple[
+    str,
+    str,
+    float,
+    float | None,
+    str,
+]
+
+_UPSERT_NAV_SQL: str = """
+INSERT INTO daily_nav (
+    code,
+    nav_date,
+    unit_nav,
+    accum_nav,
+    source
+)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(code, nav_date)
+DO UPDATE SET
+    unit_nav = excluded.unit_nav,
+    accum_nav = excluded.accum_nav,
+    source = excluded.source,
+    updated_at = CURRENT_TIMESTAMP;
+"""
+
+
+def validate_date(value: str) -> str:
+    """鏍￠獙YYYYMMDD鏃ユ湡鏍煎紡銆?""
+    if not re.fullmatch(r"\d{8}", value):
+        raise ValueError(f"鏃ユ湡鏍煎紡閿欒锛歿value}锛屽簲涓篩YYYMMDD")
+
+    parsed_date: date = datetime.strptime(
+        value,
+        "%Y%m%d",
+    ).date()
+
+    return parsed_date.strftime("%Y%m%d")
+
+
+def normalize_nav_date(value: object) -> str:
+    """灏嗗噣鍊兼棩鏈熻浆鎹负YYYY-MM-DD銆?""
+    text: str = str(value).strip()
+
+    parsed_date: date = date.fromisoformat(text[:10])
+
+    return parsed_date.isoformat()
+
+
+def parse_nav_value(
+    value: object,
+    field_name: str,
+    allow_none: bool = False,
+) -> float | None:
+    """鏍￠獙鍑€鍊兼暟鍊笺€?""
+    if bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+        if allow_none:
+            return None
+        raise ValueError(f"{field_name}涓嶈兘涓虹┖")
+
+    result: float = float(cast(float | str | int, value))
+
+    if not math.isfinite(result) or result <= 0:
+        if allow_none and (math.isnan(result) or result == 0):
+            return None
+        raise ValueError(f"{field_name}鏁板€兼棤鏁堬細{value}")
+
+    return result
+
+
+def load_etf_codes() -> list[str]:
+    """浠嶦TF鍩虹璧勬枡琛ㄨ鍙栧叏閮‥TF浠ｇ爜銆?""
+    conn = connect()
+
+    try:
+        rows = cast(
+            list[tuple[object, ...]],
+            conn.execute("""
+                SELECT code
+                FROM etf_master
+                ORDER BY category, code
+                """).fetchall(),
+        )
+    finally:
+        conn.close()
+
+    codes: list[str] = [str(row[0]) for row in rows]
+
+    if not codes:
+        raise RuntimeError("etf_master涓病鏈塃TF锛岃鍏堝垵濮嬪寲ETF鍩虹璧勬枡")
+
+    return codes
+
+
+def fetch_one_etf(
+    code: str,
+    start_date: str,
+    end_date: str,
+) -> list[NavRecord]:
+    """鑾峰彇涓€鍙狤TF鐨勫巻鍙叉寮忓噣鍊笺€?""
+    df: pd.DataFrame = ak.fund_exchange_nav_hist_em(
+        fund=code,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+    if df.empty:
+        raise ValueError("鎺ュ彛娌℃湁杩斿洖鍘嗗彶鍑€鍊?)
+
+    missing_columns: list[str] = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+
+    if missing_columns:
+        raise ValueError(f"鎺ュ彛缂哄皯蹇呰瀛楁锛歿missing_columns}")
+
+    nav_df = cast(
+        pd.DataFrame,
+        df.loc[:, REQUIRED_COLUMNS].copy(),
+    )
+
+    records: list[NavRecord] = []
+
+    rows_iter = cast(
+        Iterable[tuple[object, ...]],
+        nav_df.itertuples(index=False, name=None),
+    )
+
+    for row in rows_iter:
+        nav_date: str = normalize_nav_date(row[0])
+
+        unit_nav_value: float | None = parse_nav_value(
+            row[1],
+            "鍗曚綅鍑€鍊?,
+        )
+
+        accum_nav_value: float | None = parse_nav_value(
+            row[2],
+            "绱鍑€鍊?,
+            allow_none=True,
+        )
+
+        if unit_nav_value is None:
+            raise ValueError(f"{nav_date}鍗曚綅鍑€鍊兼棤鏁?)
+
+        records.append((
+            code,
+            nav_date,
+            unit_nav_value,
+            accum_nav_value,
+            SOURCE,
+        ))
+
+    if not records:
+        raise ValueError("娌℃湁鏈夋晥鐨勫巻鍙插噣鍊艰褰?)
+
+    return records
+
+
+def save_nav_records(records: list[NavRecord]) -> None:
+    """鎵归噺鍐欏叆鍘嗗彶鍑€鍊硷紝鍙戠敓寮傚父鏃舵暣浣撳洖婊氥€?""
+    if not records:
+        raise ValueError("娌℃湁鍙啓鍏ョ殑鍑€鍊艰褰?)
+
+    conn = connect()
+
+    try:
+        _ = conn.executemany(
+            _UPSERT_NAV_SQL,
+            records,
+        )
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
+
+
+def main() -> None:
+    """鍛戒护琛屽叆鍙ｃ€?""
+    parser = argparse.ArgumentParser(description="鍩洪噾杞姩 V2.0 ETF鍘嗗彶鍑€鍊奸噰闆嗕笌鍏ュ簱")
+
+    _ = parser.add_argument(
+        "--start-date",
+        type=str,
+        default=DEFAULT_START_DATE,
+        help="寮€濮嬫棩鏈燂紝鏍煎紡YYYYMMDD锛岄粯璁?0000101",
+    )
+
+    _ = parser.add_argument(
+        "--end-date",
+        type=str,
+        default=datetime.now().strftime("%Y%m%d"),
+        help="缁撴潫鏃ユ湡锛屾牸寮廦YYYMMDD锛岄粯璁や粖澶?,
+    )
+
+    _ = parser.add_argument(
+        "--sleep",
+        type=float,
+        default=DEFAULT_SLEEP,
+        help="姣忓彧ETF璇锋眰闂撮殧绉掓暟锛岄粯璁?.5绉?,
+    )
+
+    args = parser.parse_args()
+
+    try:
+        start_date: str = validate_date(cast(str, args.start_date))
+        end_date: str = validate_date(cast(str, args.end_date))
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    sleep_seconds: float = cast(float, args.sleep)
+
+    if date.fromisoformat(f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}") < date.fromisoformat(f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"):
+        parser.error("缁撴潫鏃ユ湡涓嶈兘鏃╀簬寮€濮嬫棩鏈?)
+
+    if sleep_seconds < 0:
+        parser.error("--sleep涓嶈兘灏忎簬0")
+
+    codes: list[str] = load_etf_codes()
+
+    print("=" * 65)
+    print("鍩洪噾杞姩 V2.0 - ETF鍘嗗彶鍑€鍊奸噰闆?)
+    print(f"鏁版嵁婧愶細{SOURCE}")
+    print(f"AKShare鐗堟湰锛歿ak.__version__}")
+    print(f"ETF鏁伴噺锛歿len(codes)}")
+    print(f"鍑€鍊兼棩鏈燂細{start_date} 鑷?{end_date}")
+    print("=" * 65)
+
+    all_records: list[NavRecord] = []
+    success: int = 0
+    failed: int = 0
+
+    for index, code in enumerate(codes):
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records: list[NavRecord] = fetch_one_etf(
+                code,
+                start_date,
+                end_date,
+            )
+
+            all_records.extend(records)
+            success += 1
+
+            print(f"[鎴愬姛] {code} | 鑾峰彇 {len(records)} 鏉″巻鍙插噣鍊?)
+
+        except Exception as exc:
+            failed += 1
+            print(f"[澶辫触] {code} | {type(exc).__name__}: {exc}")
+
+    print("-" * 65)
+
+    if all_records:
+        try:
+            save_nav_records(all_records)
+            print(f"[鎴愬姛] SQLite鎵归噺鍏ュ簱瀹屾垚锛歿len(all_records)}鏉¤褰?)
+        except Exception as exc:
+            print(f"[澶辫触] SQLite鎵归噺鍏ュ簱澶辫触锛歿type(exc).__name__}: {exc}")
+            raise
+    else:
+        print("[鎻愮ず] 娌℃湁鏈夋晥璁板綍锛屾湰娆℃湭鍐欏叆鏁版嵁搴撱€?)
+
+    print("=" * 65)
+    print(f"ETF閲囬泦鎴愬姛锛歿success}鍙?)
+    print(f"ETF閲囬泦澶辫触锛歿failed}鍙?)
+    print(f"寰呭叆搴撹褰曪細{len(all_records)}鏉?)
+    print("[鎻愮ず] 閲嶅杩愯閲囩敤UPSERT锛屼笉浼氫骇鐢熼噸澶嶄富閿褰曘€?)
+    print("閲囬泦缁撴潫銆?)
+
+
+if __name__ == "__main__":
+    main()
+
+
+==================== FILE: C:\fund-rotation-v2\src\fetch_quotes.py ====================
+
+import argparse
+import time
+from datetime import datetime
+from collections.abc import Sequence
+from typing import TypeAlias, cast
+
+import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
+import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
+
+from .db import connect
+
+QuoteRecord: TypeAlias = tuple[
+    str, str, float, float, float, float, float | None, float | None
+]
+
+
+def is_rate_limit_error(exc: Exception) -> bool:
+    """鍒ゆ柇鏄惁涓鸿鎯呮帴鍙ｇ殑涓存椂闄愭祦閿欒銆?""
+    name = type(exc).__name__
+    return "RateLimit" in name or "闄愭祦" in str(exc)
+
+
+_TX_COLUMN_MAP = {
+    "date": "鏃ユ湡",
+    "open": "寮€鐩?,
+    "high": "鏈€楂?,
+    "low": "鏈€浣?,
+    "close": "鏀剁洏",
+    "volume": "鎴愪氦閲?,
+    "amount": "鎴愪氦棰?,
+}
+
+
+def to_tx_symbol(code: str) -> str:
+    """鎶?6 浣?ETF 浠ｇ爜杞崲鎴愯吘璁簮闇€瑕佺殑 sh/sz 鍓嶇紑鏍煎紡銆?""
+    prefix = "sh" if code.startswith(("5", "6")) else "sz"
+    return f"{prefix}{code}"
+
+
+def fetch_from_tencent(code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """浠庤吘璁储缁忚幏鍙栨棩绾胯鎯咃紝骞剁粺涓€鍒楀悕涓轰腑鏂囥€?""
+    df = ak.stock_zh_a_hist_tx(
+        symbol=to_tx_symbol(code),
+        start_date=start_date,
+        end_date=end_date,
+        adjust="",
+    )
+    return df.rename(columns=_TX_COLUMN_MAP)
+
+
+def fetch_from_eastmoney(code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """浠庝笢鏂硅储瀵岃幏鍙栨棩绾胯鎯呫€?""
+    return ak.fund_etf_hist_em(
+        symbol=code,
+        period="daily",
+        start_date=start_date,
+        end_date=end_date,
+        adjust="",
+    )
+
+
+def to_float(value: object) -> float | None:
+    """灏嗚鎯呮暟鍊煎畨鍏ㄨ浆鎹负float锛岀己澶卞€艰繑鍥濶one銆?""
+    if value is None or bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+        return None
+    return float(cast(str | float | int, value))
+
+
+def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
+    """鑾峰彇鍗曞彧ETF鍘嗗彶琛屾儏锛屼紭鍏堣吘璁簮锛屽け璐ュ悗鍥為€€涓滄柟璐㈠瘜銆?""
+    df = pd.DataFrame()
+    try:
+        df = fetch_from_tencent(code, start_date, end_date)
+    except Exception as exc:
+        print(f"[鎻愮ず] 鑵捐婧愯幏鍙?{code} 澶辫触锛屾敼鐢ㄤ笢鏂硅储瀵岋細{type(exc).__name__}: {exc}")
+
+    if df.empty:
+        df = fetch_from_eastmoney(code, start_date, end_date)
+
+    if df.empty:
+        return []
+
+    required = ["鏃ユ湡", "寮€鐩?, "鏈€楂?, "鏈€浣?, "鏀剁洏", "鎴愪氦閲?, "鎴愪氦棰?]
+
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        raise ValueError(f"琛屾儏瀛楁缂哄け锛歿missing}")
+
+    records: list[QuoteRecord] = []
+
+    for _, row in df.iterrows():
+        raw_date = cast(object, row["鏃ユ湡"])
+        if bool(pd.isna(raw_date)):  # pyright: ignore[reportUnknownMemberType]
+            continue
+
+        trade_date = pd.to_datetime(str(raw_date), errors="coerce")  # pyright: ignore[reportUnknownMemberType]
+        if trade_date is pd.NaT:
+            continue
+
+        open_price = to_float(cast(object, row["寮€鐩?]))
+        high_price = to_float(cast(object, row["鏈€楂?]))
+        low_price = to_float(cast(object, row["鏈€浣?]))
+        close_price = to_float(cast(object, row["鏀剁洏"]))
+
+        # OHLC浠讳竴缂哄け鏃惰烦杩囷紝閬垮厤鍐欏叆涓嶅畬鏁磋鎯?
+        if (
+            open_price is None
+            or high_price is None
+            or low_price is None
+            or close_price is None
+        ):
+            continue
+
+        records.append(
+            (
+                code,
+                trade_date.strftime("%Y-%m-%d"),
+                open_price,
+                high_price,
+                low_price,
+                close_price,
+                to_float(cast(object, row["鎴愪氦閲?])),
+                to_float(cast(object, row["鎴愪氦棰?])),
+            )
+        )
+
+    return records
+
+
+def save_quotes(records: Sequence[QuoteRecord]) -> int:
+    """鎵归噺鍐欏叆鏁版嵁搴擄紝閲嶅鏃ユ湡鑷姩鏇存柊銆?""
+    if not records:
+        return 0
+
+    conn = connect()
+
+    try:
+        _ = conn.executemany(
+            """
+            INSERT INTO daily_quotes (
+                code, trade_date, open, high, low,
+                close, volume, amount
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(code, trade_date) DO UPDATE SET
+                open = excluded.open,
+                high = excluded.high,
+                low = excluded.low,
+                close = excluded.close,
+                volume = excluded.volume,
+                amount = excluded.amount
+            """, records)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return len(records)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="鍩洪噾杞姩 V2.0 ETF鍘嗗彶琛屾儏閲囬泦")
+
+    _ = parser.add_argument("--start", default="20260101", help="寮€濮嬫棩鏈燂紝渚嬪20260101")
+
+    _ = parser.add_argument("--end", default=datetime.now().strftime("%Y%m%d"), help="缁撴潫鏃ユ湡锛屼緥濡?0261121")
+
+    _ = parser.add_argument("--sleep", type=float, default=2.0, help="姣忔璇锋眰涔嬮棿鐨勯棿闅旂鏁帮紝榛樿2绉?)
+
+    args = parser.parse_args()
+
+    start = cast(str, args.start)
+    end = cast(str, args.end)
+    sleep_seconds = cast(float, args.sleep)
+
+    if (
+        len(start) != 8
+        or not start.isdigit()
+        or len(end) != 8
+        or not end.isdigit()
+        or start > end
+    ):
+        parser.error("鏃ユ湡鏍煎紡蹇呴』涓篩YYYMMDD锛屼笖寮€濮嬫棩鏈熶笉鑳芥櫄浜庣粨鏉熸棩鏈?)
+
+    conn = connect()
+
+    try:
+        etfs = cast(
+            list[tuple[str]],
+            conn.execute("SELECT code FROM etf_master ORDER BY category, code").fetchall(),
+        )
+    finally:
+        conn.close()
+
+    if len(etfs) != 10:
+        raise RuntimeError(f"鏁版嵁搴撳簲鏈?0鍙狤TF锛屽綋鍓嶆煡璇㈠埌{len(etfs)}鍙紝璇峰厛妫€鏌ュ熀纭€璧勬枡")
+
+    print("=" * 50)
+    print("鍩洪噾杞姩 V2.0 - ETF鍘嗗彶琛屾儏閲囬泦")
+    print(f"閲囬泦鍖洪棿锛歿start} 鑷?{end}")
+    print("=" * 50)
+
+    total = 0
+    success = 0
+    failed = 0
+    rate_limited = False
+
+    for index, item in enumerate(etfs):
+        code = item[0]
+
+        if index > 0:
+            time.sleep(sleep_seconds)
+
+        try:
+            records = fetch_one(code, start, end)
+
+            count = save_quotes(records)
+            total += count
+            success += 1
+
+            print(f"[鎴愬姛] {code}锛氬啓鍏?鏇存柊 {count} 鏉?)
+
+        except Exception as exc:
+            failed += 1
+            print(f"[澶辫触] {code}锛歿type(exc).__name__}: {exc}")
+
+            if is_rate_limit_error(exc):
+                rate_limited = True
+                print("[闄愭祦] 涓滄柟璐㈠瘜鎺ュ彛琚复鏃堕檺娴侊紝宸插仠姝㈠悗缁姹傘€?)
+                print("[闄愭祦] 璇风瓑寰?5~10 鍒嗛挓鍚庡啀閲嶈窇锛涚瓑寰呮湡闂翠笉瑕侀噸澶嶈皟鐢ㄨ鎺ュ彛銆?)
+                break
+
+    print("=" * 50)
+    print(f"鎴愬姛ETF锛歿success}鍙?)
+    print(f"澶辫触ETF锛歿failed}鍙?)
+    print(f"琛屾儏璁板綍锛歿total}鏉?)
+    if rate_limited:
+        print("[鎻愮ず] 宸插啓鍏ョ殑鏁版嵁涓嶅彈褰卞搷锛岄噸璺戞椂浼氭寜 (code, trade_date) 鑷姩鏇存柊銆?)
+    print("琛屾儏閲囬泦缁撴潫銆?)
+
+
+if __name__ == "__main__":
+    main()
+
+
+==================== FILE: C:\fund-rotation-v2\src\init_db.py ====================
+
+"""鍒濆鍖栧熀閲戣疆鍔?V2.0 鏁版嵁搴撹〃缁撴瀯涓庣储寮曘€?""
+
+from .db import connect
+
+SCHEMA: str = """
+CREATE TABLE IF NOT EXISTS etf_master (
+    code TEXT PRIMARY KEY,
+    name TEXT,
+    category TEXT,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS daily_quotes (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    open REAL,
+    high REAL,
+    low REAL,
+    close REAL,
+    volume REAL,
+    amount REAL,
+    PRIMARY KEY (code, trade_date)
+);
+
+CREATE TABLE IF NOT EXISTS daily_nav (
+    code TEXT NOT NULL,
+    nav_date TEXT NOT NULL,
+    unit_nav REAL NOT NULL CHECK (unit_nav > 0),
+    accum_nav REAL CHECK (accum_nav IS NULL OR accum_nav > 0),
+    source TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (code, nav_date),
+    FOREIGN KEY (code) REFERENCES etf_master(code) ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_nav_nav_date
+    ON daily_nav (nav_date);
+
+CREATE TABLE IF NOT EXISTS distributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    ex_date TEXT,
+    record_date TEXT,
+    cash_per_unit REAL,
+    announcement_date TEXT,
+    source TEXT
+);
+
+CREATE TABLE IF NOT EXISTS indicators (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    indicator_name TEXT NOT NULL,
+    indicator_value REAL,
+    PRIMARY KEY (code, trade_date, indicator_name)
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    score REAL,
+    signal TEXT,
+    details_json TEXT,
+    PRIMARY KEY (code, trade_date, engine)
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_positions (
+    code TEXT PRIMARY KEY,
+    quantity REAL,
+    cost_per_unit REAL,
+    status TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def initialize_db() -> None:
+    """鍒濆鍖栧叏閮ㄦ暟鎹〃鍙婄储寮曪紝閲嶅鎵ц涓嶄細鐮村潖宸叉湁缁撴瀯銆?""
+    conn = connect()
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def main() -> None:
+    """鍛戒护琛屽叆鍙ｃ€?""
+    initialize_db()
+    print("[鎴愬姛] 鍩洪噾杞姩 V2.0 鏁版嵁搴撹〃鍙婄储寮曞凡鍒濆鍖栵紙鍚?daily_nav锛夈€?)
+
+
+if __name__ == "__main__":
+    main()
+
+==================== FILE: C:\fund-rotation-v2\src\seed_etfs.py ====================
+
+import json
+from typing import TypedDict, cast
+
+from .db import connect, ROOT
+
+CONFIG_PATH = ROOT / "config" / "etfs.json"
+
+
+class EtfConfig(TypedDict):
+    code: str
+    status: str
+
+
+class Etf(TypedDict):
+    code: str
+    category: str
+    status: str
+
+
+def load_etfs() -> list[Etf]:
+    """璇诲彇骞舵鏌TF閰嶇疆銆?""
+    if not CONFIG_PATH.exists():
+        raise FileNotFoundError(f"閰嶇疆鏂囦欢涓嶅瓨鍦細{CONFIG_PATH}")
+
+    with CONFIG_PATH.open("r", encoding="utf-8") as f:
+        config = cast(dict[str, list[EtfConfig]], json.load(f))
+
+    etfs: list[Etf] = []
+
+    for category, items in config.items():
+        if category not in ("fixed_income", "technology"):
+            raise ValueError(f"鏈煡ETF鍒嗙被锛歿category}")
+
+        for item in items:
+            code = str(item.get("code", "")).strip()
+            status = item.get("status")
+
+            if not code or len(code) != 6 or not code.isdigit():
+                raise ValueError(f"ETF浠ｇ爜鏍煎紡閿欒锛歿code}")
+
+            if not status:
+                raise ValueError(f"{code} 缂哄皯 status")
+
+            etfs.append({
+                "code": code,
+                "category": category,
+                "status": status,
+            })
+
+    codes = [item["code"] for item in etfs]
+
+    if len(codes) != len(set(codes)):
+        raise ValueError("ETF閰嶇疆涓瓨鍦ㄩ噸澶嶄唬鐮?)
+
+    if len(etfs) != 10:
+        raise ValueError(f"ETF鏁伴噺搴斾负10鍙紝褰撳墠涓簕len(etfs)}鍙?)
+
+    return etfs
+
+
+def main():
+    etfs = load_etfs()
+
+    with connect() as conn:
+        for etf in etfs:
+            _ = conn.execute(
+                """
+                INSERT INTO etf_master
+                    (code, category, status)
+                VALUES (?, ?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    category = excluded.category,
+                    status = excluded.status,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    etf["code"],
+                    etf["category"],
+                    etf["status"],
+                ),
+            )
+
+    print("=" * 40)
+    print("鍩洪噾杞姩 V2.0 - ETF鍩虹璧勬枡鍒濆鍖?)
+    print("=" * 40)
+    print("鍥哄畾鏀剁泭ETF锛?鍙?)
+    print("绉戞妧ETF锛?鍙?)
+    print(f"鎬昏鍒濆鍖栵細{len(etfs)}鍙?)
+    print("鏁版嵁搴撳啓鍏ユ垚鍔燂紒")
+
+    for etf in etfs:
+        print(f"{etf['code']} | {etf['category']} | {etf['status']}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+==================== FILE: C:\fund-rotation-v2\src\test.py ====================
+
+"""楠岃瘉10鍙狤TF鍘嗗彶姝ｅ紡鍑€鍊兼帴鍙ｏ紝涓嶅啓鍏ユ暟鎹簱銆?""
+
+import time
+
+import akshare as ak
+import pandas as pd
+
+ETF_CODES: list[str] = [
+    "159201",
+    "159547",
+    "510720",
+    "159530",
+    "159742",
+    "515880",
+    "516080",
+    "516630",
+    "561910",
+    "588170",
+]
+
+START_DATE: str = "20261117"
+END_DATE: str = "20261120"
+
+REQUIRED_COLUMNS: list[str] = [
+    "鍑€鍊兼棩鏈?,
+    "鍗曚綅鍑€鍊?,
+    "绱鍑€鍊?,
+    "鏃ュ闀跨巼",
+]
+
+
+def main() -> None:
+    """楠岃瘉鍏ㄩ儴ETF鍘嗗彶鍑€鍊兼暟鎹€?""
+
+    success: int = 0
+    failed: int = 0
+
+    print("=" * 65)
+    print(f"AKShare鐗堟湰锛歿ak.__version__}")
+    print("鍩洪噾杞姩 V2.0 - ETF鍘嗗彶鍑€鍊兼帴鍙ｉ獙璇?)
+    print(f"楠岃瘉鏃ユ湡锛歿START_DATE} 鑷?{END_DATE}")
+    print("=" * 65)
+
+    for index, code in enumerate(ETF_CODES):
+        if index > 0:
+            time.sleep(1.5)
+
+        try:
+            df: pd.DataFrame = ak.fund_exchange_nav_hist_em(
+                fund=code,
+                start_date=START_DATE,
+                end_date=END_DATE,
+            )
+
+            if df.empty:
+                print(f"\n[澶辫触] {code} | 娌℃湁杩斿洖鍘嗗彶鍑€鍊?)
+                failed += 1
+                continue
+
+            missing_columns: list[str] = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+
+            if missing_columns:
+                print(f"\n[澶辫触] {code} | 缂哄皯瀛楁锛歿missing_columns}")
+                print(f"瀹為檯瀛楁锛歿list(df.columns)}")
+                failed += 1
+                continue
+
+            nav_df: pd.DataFrame = df.loc[:, REQUIRED_COLUMNS].copy()
+
+            nav_df["鍗曚綅鍑€鍊?] = pd.to_numeric(
+                nav_df["鍗曚綅鍑€鍊?],
+                errors="coerce",
+            )
+            nav_df["绱鍑€鍊?] = pd.to_numeric(
+                nav_df["绱鍑€鍊?],
+                errors="coerce",
+            )
+
+            invalid_rows: pd.Series = (nav_df["鍑€鍊兼棩鏈?].isna() | nav_df["鍗曚綅鍑€鍊?].isna() | nav_df["绱鍑€鍊?].isna() | (nav_df["鍗曚綅鍑€鍊?] <= 0) | (nav_df["绱鍑€鍊?] <= 0))
+
+            if invalid_rows.any():
+                print(f"\n[澶辫触] {code} | 瀛樺湪鏃犳晥鍑€鍊艰褰?)
+                print(nav_df.loc[invalid_rows].to_string(index=False))
+                failed += 1
+                continue
+
+            print(f"\n[鎴愬姛] {code}")
+            print(nav_df.to_string(index=False))
+
+            success += 1
+
+        except Exception as exc:
+            print(f"\n[澶辫触] {code} | "
+                  f"{type(exc).__name__}: {exc}")
+            failed += 1
+
+    print("\n" + "=" * 65)
+    print(f"鎴愬姛锛歿success}鍙?)
+    print(f"澶辫触锛歿failed}鍙?)
+    print("[鎻愮ず] 鏈鍙煡璇㈠巻鍙插噣鍊硷紝娌℃湁鍐欏叆SQLite銆?)
+    print("=" * 65)
+
+
+if __name__ == "__main__":
+    main()
+
+
+==================== FILE: C:\fund-rotation-v2\src\__init__.py ====================
+
+
+
+
+==================== FILE: C:\fund-rotation-v2\src\__main__.py ====================
+
+
+def main():
+
+    print("鍩洪噾杞姩 V2.0")
+
+    print("鍩虹椤圭洰楠ㄦ灦宸查儴缃层€?)
+
+
+
+if __name__ == "__main__":
+
+    main()
+
+

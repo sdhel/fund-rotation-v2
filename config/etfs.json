@@ -1,0 +1,20 @@
+
+{
+  "fixed_income": [
+    {"code":"510720","status":"planned_position_unconfirmed"},
+    {"code":"159547","status":"watch"},
+    {"code":"159201","status":"watch"}
+  ],
+
+  "technology": [
+    {"code":"159742","status":"confirmed_holding","quantity":100000,"cost_per_unit":0.55},
+    {"code":"515880","status":"watch"},
+    {"code":"588170","status":"watch"},
+    {"code":"159530","status":"watch"},
+    {"code":"516630","status":"watch"},
+    {"code":"516080","status":"watch"},
+    {"code":"561910","status":"watch"}
+  ]
+
+}
+
