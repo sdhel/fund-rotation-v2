@@ -21,6 +21,7 @@ class ExecutionConfig(TypedDict):
     run_historical_nav: int
     run_today_quotes: int
     run_latest_nav: int
+    run_latest_official_nav: int
     run_technical_indicators: int
     run_dividends: int
     run_scoring: int
@@ -70,6 +71,7 @@ def load_pipeline_config() -> PipelineConfig:
         "run_historical_nav",
         "run_today_quotes",
         "run_latest_nav",
+        "run_latest_official_nav",
         "run_technical_indicators",
         "run_dividends",
         "run_scoring",
@@ -179,6 +181,12 @@ def _fetch_latest_nav() -> None:
     _invoke_cli("fetch_nav", nav_main, [])
 
 
+def _fetch_latest_official_nav() -> None:
+    from .fetch_nav_history import fetch_latest_nav
+
+    fetch_latest_nav()
+
+
 def _calculate_technical_indicators() -> None:
     from .calculate_indicators import main as indicators_main
 
@@ -223,6 +231,12 @@ def main() -> None:
         "3.2 获取最新净值快照（当前只显示，不入库）",
         switches["run_latest_nav"],
         _fetch_latest_nav,
+    )
+
+    _run_stage(
+        "3.3 获取最新正式净值并写入daily_nav",
+        switches["run_latest_official_nav"],
+        _fetch_latest_official_nav,
     )
 
     _run_stage(
