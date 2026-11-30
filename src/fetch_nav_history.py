@@ -4,7 +4,7 @@ import argparse
 import math
 import time
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import TypeAlias, cast
 
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
@@ -187,6 +187,57 @@ def save_nav_records(records: list[NavRecord]) -> None:
 
     finally:
         conn.close()
+
+
+
+def fetch_latest_nav() -> None:
+    """获取每只ETF最近30个自然日内最新正式净值并写入daily_nav。"""
+    end_date: date = date.today()
+    start_date: date = end_date - timedelta(days=30)
+    start_text: str = start_date.strftime("%Y%m%d")
+    end_text: str = end_date.strftime("%Y%m%d")
+    start_text, end_text = validate_date_range(start_text, end_text)
+
+    codes: list[str] = load_etf_codes()
+    latest_records: list[NavRecord] = []
+    success: int = 0
+    failed: int = 0
+
+    print("=" * 65)
+    print("基金轮动 V2.0 - 最新正式净值采集与入库")
+    print(f"数据源：{SOURCE}")
+    print(f"查询区间：{start_text} 至 {end_text}")
+    print(f"ETF数量：{len(codes)}")
+    print("=" * 65)
+
+    for index, code in enumerate(codes):
+        if index > 0:
+            time.sleep(DEFAULT_SLEEP)
+
+        try:
+            records: list[NavRecord] = fetch_one_etf(code, start_text, end_text)
+            latest_record: NavRecord = max(records, key=lambda item: item[1])
+            latest_records.append(latest_record)
+            success += 1
+            print(
+                f"[成功] {code} | 净值日期：{latest_record[1]} | "
+                f"单位净值：{latest_record[2]} | 累计净值：{latest_record[3]}"
+            )
+        except Exception as exc:
+            failed += 1
+            print(f"[失败] {code} | {type(exc).__name__}: {exc}")
+            if is_rate_limit_error(exc):
+                print("[限流] 已停止后续请求，先保存已成功取得的数据。")
+                break
+
+    if latest_records:
+        save_nav_records(latest_records)
+        print(f"[入库成功] {len(latest_records)}条最新正式净值记录（UPSERT）")
+    else:
+        print("[提示] 未取得有效正式净值，本次没有写入数据库。")
+
+    print(f"采集成功：{success}只 | 采集失败：{failed}只")
+    print("采集结束。")
 
 
 def main() -> None:
