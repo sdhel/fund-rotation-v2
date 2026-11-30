@@ -1,0 +1,121 @@
+{
+	"folders": [
+		{
+			"path": "C:\\fund-rotation-v2"
+		}
+	],
+	"settings": {
+		"sqltools.useNodeRuntime": true,
+		"sqltools.connections": [
+            {
+                "name": "fund_rotation SQLite",
+                "driver": "SQLite",
+                "database": "D:\\codeBuddy\\fund-rotation-v2\\data\\fund_rotation.db",
+                "previewLimit": 50
+            }
+        ],
+
+		"git.ignoreLimitWarning": true,
+		 
+		"terminal.integrated.profiles.windows": {
+			"my-cmd": {
+				"path": "C:\\Windows\\System32\\cmd.exe",
+				"args": [
+					"/k",
+					".\\.venv\\Scripts\\activate"
+				]
+			}
+		},
+		"terminal.integrated.defaultProfile.windows": "my-cmd",
+		//"editor.defaultFormatter": "mikoz.black-py",
+			"[javascript]": {
+							"editor.defaultFormatter": "monosans.djlint"
+			},
+		"[python]": {
+					"editor.formatOnSaveMode": "file",
+					"editor.formatOnSave": true,
+					"editor.defaultFormatter": "eeyore.yapf",
+					"editor.formatOnType": false
+		},
+			"[css]": {
+							"editor.defaultFormatter": "vscode.css-language-features"
+			},
+			"[json]": {
+							"editor.defaultFormatter": "vscode.json-language-features"
+			},
+			"[html]": {
+							//"editor.defaultFormatter": "vscode.html-language-features"
+							"editor.defaultFormatter": "vscode.html-language-features",
+							// "editor.defaultFormatter": "batisteo.vscode-django"
+                            "editor.formatOnSave": false,
+                            "editor.formatOnType": false
+			},
+			"[django-html]": {
+							//"editor.defaultFormatter": "vscode.html-language-features"
+							"editor.defaultFormatter": "monosans.djlint",
+							//d:\Python\Python38\python.exe -m pip install -U djlint
+							// "editor.defaultFormatter": "batisteo.vscode-django"
+                            "editor.formatOnSave": false,
+                            "editor.formatOnType": false
+			},
+			"[sql]": {
+							"editor.defaultFormatter": "ms-mssql.mssql"
+			},
+			"[jupyter]": {
+							"editor.defaultFormatter": "ms-toolsai.jupyter"
+			},
+			"files.associations": {
+							"*.json": "json",
+							"*.css": "css",
+							"*.js": "javascript",
+							"*.py": "python",
+							"*.html": "django-html",
+							"*.md": "markdown",
+							"*.sql": "sql",
+							"*.ipynb": "jupyter",
+							"**/templates/**/*.html": "django-html",
+							"*.tpl": "django-html"
+			},
+			"emmet.includeLanguages": {
+							"django-html": "html"
+			},
+			"editor.formatOnSave": true,
+			"editor.formatOnType": true,
+			"editor.formatOnPaste": true,
+			"html.format.templating": false,
+			"html.trace.server": "messages",
+			"files.autoSave": "onWindowChange",
+			"djlint.ignore": [
+							"H021"
+			],
+			"editor.detectIndentation": false,
+			"python.analysis.autoFormatStrings": true,
+			"python.analysis.autoImportCompletions": true,
+			"python.analysis.completeFunctionParens": true,
+			"python.languageServer": "None",
+			"flake8.args": [
+							"\"--disable=E501\"",
+							"\"--max-line-length=120\""
+			],
+		//"python.formatting.autopep8Path": "autopep8",
+		//"python.formatting.autopep8Args": [
+		//				"--max-line-length=120"
+		//],
+        "yapf.args": [
+            "--style",
+            "D:\\vscode\\WeChatAdminWeb\\.style.yapf"
+        ],
+  
+  
+        "editor.hover.hidingDelay": 1000,
+        "marscode.chatLanguage": "cn",
+        "javascript.format.insertSpaceAfterOpeningAndBeforeClosingNonemptyBrackets": true,
+        "typescript.format.insertSpaceAfterOpeningAndBeforeClosingNonemptyBrackets": true,
+        "prettier.bracketSpacing": false,
+        "djlint.showInstallError": false,
+        "sqltools.useNodeRuntime": true,
+  
+            
+		}
+
+}
