@@ -14,6 +14,7 @@ from typing import TypedDict, cast
 
 import requests
 
+from .acquisition import is_rate_limit_error, validate_sleep
 from .db import connect
 
 TX_URL: str = "https://qt.gtimg.cn/q="
@@ -188,8 +189,10 @@ def main() -> None:
     codes = cast(list[str] | None, args.codes)
     sleep_seconds = cast(float, args.sleep)
 
-    if sleep_seconds < 0:
-        parser.error("--sleep 不能小于0")
+    try:
+        sleep_seconds = validate_sleep(sleep_seconds)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     target_codes = codes if codes is not None else load_etf_codes()
 
@@ -220,6 +223,10 @@ def main() -> None:
         except Exception as exc:
             failed += 1
             print(f"[失败] {code}：{type(exc).__name__}: {exc}")
+            if is_rate_limit_error(exc):
+                print("[限流] 腾讯行情接口触发限流，已停止后续请求。")
+                print("[限流] 请等待5~10分钟后再重跑；等待期间不要重复调用接口。")
+                break
 
     print("=" * 55)
     print(f"成功：{success}只")

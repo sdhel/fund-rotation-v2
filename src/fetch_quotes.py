@@ -7,17 +7,13 @@ from typing import TypeAlias, cast
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
+from .acquisition import is_rate_limit_error, validate_date_range, validate_sleep
 from .db import connect
 
 QuoteRecord: TypeAlias = tuple[
     str, str, float, float, float, float, float | None, float | None
 ]
 
-
-def is_rate_limit_error(exc: Exception) -> bool:
-    """判断是否为行情接口的临时限流错误。"""
-    name = type(exc).__name__
-    return "RateLimit" in name or "限流" in str(exc)
 
 
 _TX_COLUMN_MAP = {
@@ -72,6 +68,8 @@ def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
     try:
         df = fetch_from_tencent(code, start_date, end_date)
     except Exception as exc:
+        if is_rate_limit_error(exc):
+            raise
         print(f"[提示] 腾讯源获取 {code} 失败，改用东方财富：{type(exc).__name__}: {exc}")
 
     if df.empty:
@@ -160,7 +158,7 @@ def save_quotes(records: Sequence[QuoteRecord]) -> int:
     return len(records)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史行情采集")
 
     _ = parser.add_argument("--start", default="20260101", help="开始日期，例如20260101")
@@ -171,18 +169,11 @@ def main():
 
     args = parser.parse_args()
 
-    start = cast(str, args.start)
-    end = cast(str, args.end)
-    sleep_seconds = cast(float, args.sleep)
-
-    if (
-        len(start) != 8
-        or not start.isdigit()
-        or len(end) != 8
-        or not end.isdigit()
-        or start > end
-    ):
-        parser.error("日期格式必须为YYYYMMDD，且开始日期不能晚于结束日期")
+    try:
+        start, end = validate_date_range(cast(str, args.start), cast(str, args.end))
+        sleep_seconds = validate_sleep(cast(float, args.sleep))
+    except ValueError as exc:
+        parser.error(str(exc))
 
     conn = connect()
 
@@ -228,8 +219,8 @@ def main():
 
             if is_rate_limit_error(exc):
                 rate_limited = True
-                print("[限流] 东方财富接口被临时限流，已停止后续请求。")
-                print("[限流] 请等待 5~10 分钟后再重跑；等待期间不要重复调用该接口。")
+                print("[限流] 数据源触发限流，已停止全部后续请求（包括备用源）。")
+                print("[限流] 请等待 5~10 分钟后再重跑；等待期间不要重复调用接口。")
                 break
 
     print("=" * 50)
