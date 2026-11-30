@@ -1,0 +1,22 @@
+{
+  "description": "基金轮动 V2.0 主流程执行配置。开关使用整数：1=执行，0=跳过。",
+  "execution": {
+    "run_init_database": 1,
+    "run_seed_etfs": 1,
+
+    "run_historical_quotes": 0,
+    "run_historical_nav": 0,
+
+    "run_today_quotes": 0,
+    "run_latest_nav": 0,
+
+    "run_technical_indicators": 1,
+    "run_dividends": 0,
+    "run_scoring": 0,
+    "run_report": 0
+  },
+  "history": {
+    "quote_history_start_date": "20260101",
+    "nav_history_start_date": "20000101"
+  }
+}
