@@ -1,39 +1,101 @@
 """基金轮动 V2.0 统一执行入口。
 
-将各子模块按数据依赖顺序串联。修改下方 RUN_* 开关：
-1 = 执行，0 = 跳过。
+流程开关和历史数据起始日期统一从 config/pipeline.json 读取。
+开关规则：整数1=执行，整数0=跳过。
 """
 
+import json
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
-from typing import Final
+from typing import TypedDict, cast
 
-# ============================================================
-# 执行开关：1 = 执行，0 = 跳过
-# ============================================================
+from .acquisition import validate_date_range
+from .db import ROOT
 
-# 第一阶段：数据库和ETF基础资料
-RUN_INIT_DATABASE: Final[int] = 1
-RUN_SEED_ETFS: Final[int] = 1
 
-# 第二阶段：历史数据
-RUN_HISTORICAL_QUOTES: Final[int] = 0
-RUN_HISTORICAL_NAV: Final[int] = 0
+class ExecutionConfig(TypedDict):
+    run_init_database: int
+    run_seed_etfs: int
+    run_historical_quotes: int
+    run_historical_nav: int
+    run_today_quotes: int
+    run_latest_nav: int
+    run_technical_indicators: int
+    run_dividends: int
+    run_scoring: int
+    run_report: int
 
-# 第三阶段：当天数据
-RUN_TODAY_QUOTES: Final[int] = 0
-RUN_LATEST_NAV: Final[int] = 0
 
-# 第四阶段及以后：后续开发模块（当前尚未实现，保持为0）
-RUN_TECHNICAL_INDICATORS: Final[int] = 1
-RUN_DIVIDENDS: Final[int] = 0
-RUN_SCORING: Final[int] = 0
-RUN_REPORT: Final[int] = 0
+class HistoryConfig(TypedDict):
+    quote_history_start_date: str
+    nav_history_start_date: str
 
-# 历史数据起始日期，可按需要修改，格式必须为 YYYYMMDD
-QUOTE_HISTORY_START_DATE: Final[str] = "20260101"
-NAV_HISTORY_START_DATE: Final[str] = "20000101"
+
+class PipelineConfig(TypedDict):
+    execution: ExecutionConfig
+    history: HistoryConfig
+
+
+CONFIG_PATH = ROOT / "config" / "pipeline.json"
+
+
+def load_pipeline_config() -> PipelineConfig:
+    """读取并严格校验主流程配置。"""
+    if not CONFIG_PATH.is_file():
+        raise FileNotFoundError(f"主流程配置文件不存在：{CONFIG_PATH}")
+
+    with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
+        raw_config: object = json.load(config_file)
+
+    if not isinstance(raw_config, dict):
+        raise ValueError("pipeline.json顶层必须是JSON对象")
+
+    try:
+        execution: object = raw_config["execution"]
+        history: object = raw_config["history"]
+    except KeyError as exc:
+        raise ValueError(f"pipeline.json缺少配置分组：{exc}") from exc
+
+    if not isinstance(execution, dict) or not isinstance(history, dict):
+        raise ValueError("execution和history必须是JSON对象")
+
+    execution_config = cast(ExecutionConfig, execution)
+    history_config = cast(HistoryConfig, history)
+
+    required_switches: tuple[str, ...] = (
+        "run_init_database",
+        "run_seed_etfs",
+        "run_historical_quotes",
+        "run_historical_nav",
+        "run_today_quotes",
+        "run_latest_nav",
+        "run_technical_indicators",
+        "run_dividends",
+        "run_scoring",
+        "run_report",
+    )
+    for key in required_switches:
+        if key not in execution_config:
+            raise ValueError(f"pipeline.json缺少执行开关：{key}")
+        value: object = execution_config[key]
+        if type(value) is not int or value not in (0, 1):
+            raise ValueError(f"{key}只能设置为整数0或1，当前值：{value!r}")
+
+    try:
+        quote_start: str = history_config["quote_history_start_date"]
+        nav_start: str = history_config["nav_history_start_date"]
+    except KeyError as exc:
+        raise ValueError(f"pipeline.json缺少历史日期配置：{exc}") from exc
+
+    # 同时校验日期格式及日期本身的有效性。
+    validate_date_range(quote_start, quote_start)
+    validate_date_range(nav_start, nav_start)
+
+    return {
+        "execution": execution_config,
+        "history": history_config,
+    }
 
 
 def _invoke_cli(
@@ -57,7 +119,7 @@ def _run_stage(
 ) -> None:
     """根据0/1开关执行或跳过一个过程；执行失败时停止后续流程。"""
     if type(switch) is not int or switch not in (0, 1):
-        raise ValueError(f"{stage_name} 开关只能设置为整数 0 或 1")
+        raise ValueError(f"{stage_name}开关只能设置为整数0或1")
 
     if switch == 0:
         print(f"[跳过] {stage_name}")
@@ -81,35 +143,25 @@ def _seed_etfs() -> None:
     seed_main()
 
 
-def _import_historical_quotes() -> None:
+def _import_historical_quotes(start_date: str) -> None:
     from .fetch_quotes import main as quotes_main
 
     end_date: str = (date.today() - timedelta(days=1)).strftime("%Y%m%d")
     _invoke_cli(
         "fetch_quotes",
         quotes_main,
-        [
-            "--start",
-            QUOTE_HISTORY_START_DATE,
-            "--end",
-            end_date,
-        ],
+        ["--start", start_date, "--end", end_date],
     )
 
 
-def _import_historical_nav() -> None:
+def _import_historical_nav(start_date: str) -> None:
     from .fetch_nav_history import main as nav_history_main
 
     end_date: str = (date.today() - timedelta(days=1)).strftime("%Y%m%d")
     _invoke_cli(
         "fetch_nav_history",
         nav_history_main,
-        [
-            "--start-date",
-            NAV_HISTORY_START_DATE,
-            "--end-date",
-            end_date,
-        ],
+        ["--start-date", start_date, "--end-date", end_date],
     )
 
 
@@ -117,17 +169,13 @@ def _import_today_quotes() -> None:
     from .fetch_quotes import main as quotes_main
 
     today: str = date.today().strftime("%Y%m%d")
-    _invoke_cli(
-        "fetch_quotes",
-        quotes_main,
-        ["--start", today, "--end", today],
-    )
+    _invoke_cli("fetch_quotes", quotes_main, ["--start", today, "--end", today])
 
 
 def _fetch_latest_nav() -> None:
     from .fetch_nav import main as nav_main
 
-    # 当前 fetch_nav.py 只查询并显示最新净值，尚未写入 daily_nav。
+    # 当前fetch_nav.py只查询并显示最新净值，尚未写入daily_nav。
     _invoke_cli("fetch_nav", nav_main, [])
 
 
@@ -140,44 +188,61 @@ def _calculate_technical_indicators() -> None:
 def _not_implemented(stage_name: str) -> None:
     """防止尚未开发的流程被误认为已执行。"""
     raise NotImplementedError(
-        f"{stage_name} 模块尚未开发。请保持对应 RUN_* 开关为0。"
+        f"{stage_name}模块尚未开发。请保持对应执行开关为0。"
     )
 
 
 def main() -> None:
-    """按开关和依赖顺序执行基金轮动各子过程。"""
+    """按config/pipeline.json中的开关和依赖顺序执行各子过程。"""
+    config: PipelineConfig = load_pipeline_config()
+    switches: ExecutionConfig = config["execution"]
+    history: HistoryConfig = config["history"]
+
     print("=" * 60)
     print("基金轮动 V2.0 - 统一执行入口")
-    print("执行规则：1 = 执行，0 = 跳过；任一过程报错则停止后续流程。")
+    print(f"配置文件：{CONFIG_PATH}")
+    print("执行规则：1=执行，0=跳过；任一过程报错则停止后续流程。")
     print("=" * 60)
 
-    _run_stage("1.1 初始化数据库", RUN_INIT_DATABASE, _init_database)
-    _run_stage("1.2 导入ETF基础资料", RUN_SEED_ETFS, _seed_etfs)
+    _run_stage("1.1 初始化数据库", switches["run_init_database"], _init_database)
+    _run_stage("1.2 导入ETF基础资料", switches["run_seed_etfs"], _seed_etfs)
 
-    _run_stage("2.1 导入历史行情", RUN_HISTORICAL_QUOTES, _import_historical_quotes)
-    _run_stage("2.2 导入历史净值", RUN_HISTORICAL_NAV, _import_historical_nav)
+    _run_stage(
+        "2.1 导入历史行情",
+        switches["run_historical_quotes"],
+        lambda: _import_historical_quotes(history["quote_history_start_date"]),
+    )
+    _run_stage(
+        "2.2 导入历史净值",
+        switches["run_historical_nav"],
+        lambda: _import_historical_nav(history["nav_history_start_date"]),
+    )
 
-    _run_stage("3.1 导入当天行情", RUN_TODAY_QUOTES, _import_today_quotes)
-    _run_stage("3.2 获取最新净值快照（当前只显示，不入库）", RUN_LATEST_NAV, _fetch_latest_nav)
+    _run_stage("3.1 导入当天行情", switches["run_today_quotes"], _import_today_quotes)
+    _run_stage(
+        "3.2 获取最新净值快照（当前只显示，不入库）",
+        switches["run_latest_nav"],
+        _fetch_latest_nav,
+    )
 
     _run_stage(
         "4. 计算技术指标",
-        RUN_TECHNICAL_INDICATORS,
+        switches["run_technical_indicators"],
         _calculate_technical_indicators,
     )
     _run_stage(
         "5. 导入/更新分红数据",
-        RUN_DIVIDENDS,
+        switches["run_dividends"],
         lambda: _not_implemented("分红数据采集"),
     )
     _run_stage(
         "6. 计算综合评分",
-        RUN_SCORING,
+        switches["run_scoring"],
         lambda: _not_implemented("综合评分"),
     )
     _run_stage(
         "7. 生成投资分析报告",
-        RUN_REPORT,
+        switches["run_report"],
         lambda: _not_implemented("投资分析报告"),
     )
 
