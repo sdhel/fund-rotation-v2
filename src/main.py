@@ -26,7 +26,7 @@ RUN_TODAY_QUOTES: Final[int] = 0
 RUN_LATEST_NAV: Final[int] = 0
 
 # 第四阶段及以后：后续开发模块（当前尚未实现，保持为0）
-RUN_TECHNICAL_INDICATORS: Final[int] = 0
+RUN_TECHNICAL_INDICATORS: Final[int] = 1
 RUN_DIVIDENDS: Final[int] = 0
 RUN_SCORING: Final[int] = 0
 RUN_REPORT: Final[int] = 0
@@ -131,6 +131,12 @@ def _fetch_latest_nav() -> None:
     _invoke_cli("fetch_nav", nav_main, [])
 
 
+def _calculate_technical_indicators() -> None:
+    from .calculate_indicators import main as indicators_main
+
+    indicators_main()
+
+
 def _not_implemented(stage_name: str) -> None:
     """防止尚未开发的流程被误认为已执行。"""
     raise NotImplementedError(
@@ -157,7 +163,7 @@ def main() -> None:
     _run_stage(
         "4. 计算技术指标",
         RUN_TECHNICAL_INDICATORS,
-        lambda: _not_implemented("技术指标计算"),
+        _calculate_technical_indicators,
     )
     _run_stage(
         "5. 导入/更新分红数据",
