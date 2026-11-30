@@ -1,13 +1,7 @@
+"""支持通过 python -m src 启动统一执行流程。"""
 
-def main():
-
-    print("基金轮动 V2.0")
-
-    print("基础项目骨架已部署。")
-
+from .main import main
 
 
 if __name__ == "__main__":
-
     main()
-
