@@ -9,6 +9,7 @@
 
     "run_today_quotes": 0,
     "run_latest_nav": 0,
+    "run_latest_official_nav": 0,
 
     "run_technical_indicators": 1,
     "run_dividends": 0,
