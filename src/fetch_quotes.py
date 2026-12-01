@@ -63,16 +63,58 @@ def to_float(value: object) -> float | None:
 
 
 def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
-    """仅使用腾讯行情源获取单只ETF行情，不自动回退东方财富。
-
-    东方财富接口曾出现出口IP限流。为避免备用源限流影响整批ETF采集，
-    腾讯源请求失败时将异常交由 main() 记录，普通异常跳过当前ETF，
-    腾讯源自身触发限流时则停止后续请求。
-    """
-    df = fetch_from_tencent(code, start_date, end_date)
-
+    """仅使用腾讯行情源获取单只ETF行情，并转换为数据库记录。"""
+    df: pd.DataFrame = fetch_from_tencent(code, start_date, end_date)
     if df.empty:
         return []
+
+    required: list[str] = ["日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"]
+    missing: list[str] = [column for column in required if column not in df.columns]
+    if missing:
+        raise ValueError(f"腾讯行情字段缺失：{missing}")
+
+    records: list[QuoteRecord] = []
+    start: pd.Timestamp = pd.to_datetime(start_date, format="%Y%m%d")
+    end: pd.Timestamp = pd.to_datetime(end_date, format="%Y%m%d")
+
+    for _, row in df.iterrows():
+        raw_date: object = row["日期"]
+        if raw_date is None or bool(pd.isna(raw_date)):
+            continue
+
+        trade_date: pd.Timestamp = pd.to_datetime(str(raw_date), errors="coerce")
+        if pd.isna(trade_date) or trade_date < start or trade_date > end:
+            continue
+
+        open_price: float | None = to_float(row["开盘"])
+        high_price: float | None = to_float(row["最高"])
+        low_price: float | None = to_float(row["最低"])
+        close_price: float | None = to_float(row["收盘"])
+        if (
+            open_price is None
+            or high_price is None
+            or low_price is None
+            or close_price is None
+            or min(open_price, high_price, low_price, close_price) <= 0
+        ):
+            continue
+
+        volume: float | None = to_float(row["成交量"])
+        amount: float | None = to_float(row["成交额"])
+        records.append(
+            (
+                code,
+                trade_date.strftime("%Y-%m-%d"),
+                open_price,
+                high_price,
+                low_price,
+                close_price,
+                volume,
+                amount,
+            )
+        )
+
+    return records
 
 
 def save_quotes(records: Sequence[QuoteRecord]) -> int:
@@ -110,13 +152,9 @@ def save_quotes(records: Sequence[QuoteRecord]) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史行情采集")
-
     _ = parser.add_argument("--start", default="20260101", help="开始日期，例如20260101")
-
     _ = parser.add_argument("--end", default=datetime.now().strftime("%Y%m%d"), help="结束日期，例如20261121")
-
     _ = parser.add_argument("--sleep", type=float, default=2.0, help="每次请求之间的间隔秒数，默认2秒")
-
     args = parser.parse_args()
 
     try:
@@ -126,7 +164,6 @@ def main() -> None:
         parser.error(str(exc))
 
     conn = connect()
-
     try:
         etfs = cast(
             list[tuple[str]],
@@ -143,30 +180,47 @@ def main() -> None:
     print(f"采集区间：{start} 至 {end}")
     print("=" * 50)
 
-    total = 0
-    success = 0
-    failed = 0
-    rate_limited = False
+    total: int = 0
+    success: int = 0
+    no_data: int = 0
+    date_missing: int = 0
+    failed: int = 0
+    rate_limited: bool = False
+    single_day: bool = start == end
 
     for index, item in enumerate(etfs):
-        code = item[0]
-
+        code: str = item[0]
         if index > 0:
             time.sleep(sleep_seconds)
 
         try:
-            records = fetch_one(code, start, end)
+            records: list[QuoteRecord] = fetch_one(code, start, end)
+            if not records:
+                no_data += 1
+                print(f"[无数据] {code}：腾讯源未返回采集区间内的有效行情")
+                continue
 
-            count = save_quotes(records)
+            returned_dates: set[str] = {record[1] for record in records}
+            if single_day and end not in returned_dates:
+                date_missing += 1
+                latest_date: str = max(returned_dates)
+                print(
+                    f"[日期缺失] {code}：请求日期 {end}，"
+                    f"接口最新返回日期 {latest_date}；未写入本次非目标日期数据"
+                )
+                continue
+
+            count: int = save_quotes(records)
             total += count
             success += 1
-
-            print(f"[成功] {code}：写入/更新 {count} 条")
+            print(
+                f"[成功] {code}：写入/更新 {count} 条，"
+                f"返回日期 {min(returned_dates)} 至 {max(returned_dates)}"
+            )
 
         except Exception as exc:
             failed += 1
             print(f"[失败] {code}：{type(exc).__name__}: {exc}")
-
             if is_rate_limit_error(exc):
                 rate_limited = True
                 print("[限流] 腾讯行情源触发限流，已停止全部后续请求。")
@@ -175,10 +229,14 @@ def main() -> None:
 
     print("=" * 50)
     print(f"成功ETF：{success}只")
+    print(f"无数据ETF：{no_data}只")
+    print(f"目标日期缺失ETF：{date_missing}只")
     print(f"失败ETF：{failed}只")
     print(f"行情记录：{total}条")
     if rate_limited:
         print("[提示] 已写入的数据不受影响，重跑时会按 (code, trade_date) 自动更新。")
+    if success == 0:
+        print("[警告] 本次没有ETF成功写入行情，请检查数据源返回和目标日期。")
     print("行情采集结束。")
 
 
