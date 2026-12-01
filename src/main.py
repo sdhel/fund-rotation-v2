@@ -20,6 +20,7 @@ class ExecutionConfig(TypedDict):
     run_historical_quotes: int
     run_historical_nav: int
     run_today_quotes: int
+    run_today_historical_quotes: int
     run_latest_nav: int
     run_latest_official_nav: int
     run_technical_indicators: int
@@ -70,6 +71,7 @@ def load_pipeline_config() -> PipelineConfig:
         "run_historical_quotes",
         "run_historical_nav",
         "run_today_quotes",
+        "run_today_historical_quotes",
         "run_latest_nav",
         "run_latest_official_nav",
         "run_technical_indicators",
