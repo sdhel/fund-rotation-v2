@@ -63,66 +63,16 @@ def to_float(value: object) -> float | None:
 
 
 def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
-    """获取单只ETF历史行情，优先腾讯源，失败后回退东方财富。"""
-    df = pd.DataFrame()
-    try:
-        df = fetch_from_tencent(code, start_date, end_date)
-    except Exception as exc:
-        if is_rate_limit_error(exc):
-            raise
-        print(f"[提示] 腾讯源获取 {code} 失败，改用东方财富：{type(exc).__name__}: {exc}")
+    """仅使用腾讯行情源获取单只ETF行情，不自动回退东方财富。
 
-    if df.empty:
-        df = fetch_from_eastmoney(code, start_date, end_date)
+    东方财富接口曾出现出口IP限流。为避免备用源限流影响整批ETF采集，
+    腾讯源请求失败时将异常交由 main() 记录，普通异常跳过当前ETF，
+    腾讯源自身触发限流时则停止后续请求。
+    """
+    df = fetch_from_tencent(code, start_date, end_date)
 
     if df.empty:
         return []
-
-    required = ["日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"]
-
-    missing = [col for col in required if col not in df.columns]
-    if missing:
-        raise ValueError(f"行情字段缺失：{missing}")
-
-    records: list[QuoteRecord] = []
-
-    for _, row in df.iterrows():
-        raw_date = cast(object, row["日期"])
-        if bool(pd.isna(raw_date)):  # pyright: ignore[reportUnknownMemberType]
-            continue
-
-        trade_date = pd.to_datetime(str(raw_date), errors="coerce")  # pyright: ignore[reportUnknownMemberType]
-        if trade_date is pd.NaT:
-            continue
-
-        open_price = to_float(cast(object, row["开盘"]))
-        high_price = to_float(cast(object, row["最高"]))
-        low_price = to_float(cast(object, row["最低"]))
-        close_price = to_float(cast(object, row["收盘"]))
-
-        # OHLC任一缺失时跳过，避免写入不完整行情
-        if (
-            open_price is None
-            or high_price is None
-            or low_price is None
-            or close_price is None
-        ):
-            continue
-
-        records.append(
-            (
-                code,
-                trade_date.strftime("%Y-%m-%d"),
-                open_price,
-                high_price,
-                low_price,
-                close_price,
-                to_float(cast(object, row["成交量"])),
-                to_float(cast(object, row["成交额"])),
-            )
-        )
-
-    return records
 
 
 def save_quotes(records: Sequence[QuoteRecord]) -> int:
@@ -219,8 +169,8 @@ def main() -> None:
 
             if is_rate_limit_error(exc):
                 rate_limited = True
-                print("[限流] 数据源触发限流，已停止全部后续请求（包括备用源）。")
-                print("[限流] 请等待 5~10 分钟后再重跑；等待期间不要重复调用接口。")
+                print("[限流] 腾讯行情源触发限流，已停止全部后续请求。")
+                print("[限流] 请等待限流解除后再重跑；等待期间不要重复调用腾讯行情接口。")
                 break
 
     print("=" * 50)
