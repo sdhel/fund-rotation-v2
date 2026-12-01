@@ -224,6 +224,17 @@ def save_realtime_quotes(records: list[RealtimeQuote]) -> int:
             """,
             rows,
         )
+        conn.executemany(
+            """
+            UPDATE etf_master
+            SET name = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE code = ? AND TRIM(?) <> ''
+            """,
+            [
+                (item["name"], item["code"], item["name"])
+                for item in records
+            ],
+        )
         conn.commit()
     except Exception:
         conn.rollback()
