@@ -201,11 +201,12 @@ def main() -> None:
                 continue
 
             returned_dates: set[str] = {record[1] for record in records}
-            if single_day and end not in returned_dates:
+            target_date: str = datetime.strptime(end, "%Y%m%d").strftime("%Y-%m-%d")
+            if single_day and target_date not in returned_dates:
                 date_missing += 1
                 latest_date: str = max(returned_dates)
                 print(
-                    f"[日期缺失] {code}：请求日期 {end}，"
+                    f"[日期缺失] {code}：请求日期 {target_date}，"
                     f"接口最新返回日期 {latest_date}；未写入本次非目标日期数据"
                 )
                 continue
