@@ -259,6 +259,13 @@ def main() -> None:
     )
 
     _ = parser.add_argument(
+        "--codes",
+        nargs="+",
+        default=None,
+        help="指定ETF代码，例如159742；可同时指定多个代码，默认全部ETF",
+    )
+
+    _ = parser.add_argument(
         "--sleep",
         type=float,
         default=DEFAULT_SLEEP,
@@ -280,7 +287,17 @@ def main() -> None:
     except ValueError as exc:
         parser.error(str(exc))
 
-    codes: list[str] = load_etf_codes()
+    available_codes: list[str] = load_etf_codes()
+    requested_codes: list[str] | None = cast(list[str] | None, args.codes)
+
+    if requested_codes is None:
+        codes: list[str] = available_codes
+    else:
+        unknown_codes: list[str] = sorted(set(requested_codes) - set(available_codes))
+        if unknown_codes:
+            parser.error(f"以下ETF代码不在etf_master中：{unknown_codes}")
+        requested_set: set[str] = set(requested_codes)
+        codes = [code for code in available_codes if code in requested_set]
 
     print("=" * 65)
     print("基金轮动 V2.0 - ETF历史净值采集")
