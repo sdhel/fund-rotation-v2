@@ -8,18 +8,9 @@ import math
 import sqlite3
 import sys
 from datetime import date
-from pathlib import Path
 from typing import TypedDict, cast
 
 from .db import DB_PATH
-
-class NavRow(TypedDict):
-    code: str
-    nav_date: str
-    unit_nav: float | None
-    accum_nav: float | None
-    source: str | None
-
 
 class NavSummary(TypedDict):
     code: str
