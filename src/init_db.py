@@ -23,6 +23,30 @@ CREATE TABLE IF NOT EXISTS daily_quotes (
     PRIMARY KEY (code, trade_date)
 );
 
+CREATE TABLE IF NOT EXISTS realtime_quotes (
+    code TEXT NOT NULL,
+    quote_time TEXT NOT NULL,
+    latest_price REAL NOT NULL CHECK (latest_price > 0),
+    previous_close REAL NOT NULL CHECK (previous_close > 0),
+    open_price REAL,
+    high_price REAL,
+    low_price REAL,
+    change_amount REAL,
+    change_percent REAL,
+    volume_hands REAL,
+    amount_yuan REAL,
+    iopv REAL,
+    published_nav REAL,
+    currency TEXT,
+    raw_data TEXT,
+    fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (code, quote_time),
+    FOREIGN KEY (code) REFERENCES etf_master(code) ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_realtime_quotes_quote_time
+    ON realtime_quotes (quote_time);
+
 CREATE TABLE IF NOT EXISTS daily_nav (
     code TEXT NOT NULL,
     nav_date TEXT NOT NULL,
