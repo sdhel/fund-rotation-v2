@@ -168,6 +168,14 @@ def _import_historical_nav(start_date: str) -> None:
 
 
 def _import_today_quotes() -> None:
+    """采集盘中腾讯实时行情快照。"""
+    from .fetch_realtime_quotes import main as realtime_main
+
+    _invoke_cli("fetch_realtime_quotes", realtime_main, [])
+
+
+def _import_today_historical_quotes() -> None:
+    """收盘后通过历史日线接口补齐当日正式行情。"""
     from .fetch_quotes import main as quotes_main
 
     today: str = date.today().strftime("%Y%m%d")
@@ -226,15 +234,20 @@ def main() -> None:
         lambda: _import_historical_nav(history["nav_history_start_date"]),
     )
 
-    _run_stage("3.1 导入当天行情", switches["run_today_quotes"], _import_today_quotes)
+    _run_stage("3.1 盘中实时行情快照", switches["run_today_quotes"], _import_today_quotes)
     _run_stage(
-        "3.2 获取最新净值快照（当前只显示，不入库）",
+        "3.2 收盘后补齐当日正式日线",
+        switches["run_today_historical_quotes"],
+        _import_today_historical_quotes,
+    )
+    _run_stage(
+        "3.3 获取最新净值快照（当前只显示，不入库）",
         switches["run_latest_nav"],
         _fetch_latest_nav,
     )
 
     _run_stage(
-        "3.3 获取最新正式净值并写入daily_nav",
+        "3.4 获取最新正式净值并写入daily_nav",
         switches["run_latest_official_nav"],
         _fetch_latest_official_nav,
     )
