@@ -75,11 +75,12 @@ def _number(
 
 def parse_tencent_quote(line: str, expected_code: str) -> RealtimeQuote:
     """解析腾讯 qt.gtimg.cn 实时行情单行响应。"""
-    match = re.search(r'="(.*)"\\s*;?
-    if match is None:
+    if '="' not in line:
         raise ValueError(f"{expected_code} 腾讯接口返回格式错误")
-
-    raw_data = match.group(1)
+    response_body = line.split('="', 1)[1]
+    if '"' not in response_body:
+        raise ValueError(f"{expected_code} 腾讯接口返回格式错误")
+    raw_data = response_body.rsplit('"', 1)[0]
     fields = raw_data.split("~")
     if len(fields) < MIN_FIELDS:
         raise ValueError(
