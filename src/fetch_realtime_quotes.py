@@ -265,7 +265,7 @@ def main() -> None:
         if round_number > 0:
             time.sleep(sleep_seconds)
         round_number += 1
-        print(f"\n[采集轮次] {round_number}")
+        print()\n        print(f"[采集轮次] {round_number}")
         try:
             records, errors = fetch_realtime_quotes(target_codes)
             saved = save_realtime_quotes(records)
