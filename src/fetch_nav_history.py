@@ -3,6 +3,7 @@
 import argparse
 import math
 import time
+import sys
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import TypeAlias, cast
@@ -240,7 +241,7 @@ def fetch_latest_nav() -> None:
     print("采集结束。")
 
 
-def main() -> None:
+def main() -> int:
     """命令行入口。"""
     parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史净值采集与入库")
 
@@ -354,6 +355,11 @@ def main() -> None:
     print("[提示] 重复运行采用UPSERT，不会产生重复主键记录。")
     print("采集结束。")
 
+    if failed > 0 or not all_records:
+        return 1
+
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
