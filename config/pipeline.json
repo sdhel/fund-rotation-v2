@@ -14,7 +14,7 @@
     "run_validate_nav": 1,
 
     "run_technical_indicators": 1,
-    "run_dividends": 0,
+    "run_dividends": 1,
     "run_scoring": 0,
     "run_report": 0
   },
