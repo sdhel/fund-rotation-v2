@@ -162,11 +162,11 @@ def _import_historical_quotes(start_date: str) -> None:
     )
 
 
-def _import_historical_nav(start_date: str) -> None:
+def _import_historical_nav(start_date: str) -> int | None:
     from .fetch_nav_history import main as nav_history_main
 
     end_date: str = (date.today() - timedelta(days=1)).strftime("%Y%m%d")
-    _invoke_cli(
+    return _invoke_cli(
         "fetch_nav_history",
         nav_history_main,
         ["--start-date", start_date, "--end-date", end_date],
