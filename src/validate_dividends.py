@@ -44,7 +44,7 @@ def run_quality_check(codes: Sequence[str] | None = None) -> int:
             conn.execute(
                 f"""
                 SELECT code, ex_date, record_date, cash_per_unit, COUNT(*)
-                FROM distributions
+                FROM distributions AS d
                 {where_sql}
                 GROUP BY code, ex_date, record_date, cash_per_unit
                 HAVING COUNT(*) > 1
