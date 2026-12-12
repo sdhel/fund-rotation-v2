@@ -51,7 +51,7 @@ def load_quote_history() -> dict[str, pd.DataFrame]:
     conn: sqlite3.Connection = connect()
     try:
         rows = cast(
-            list[tuple[str, str, float | None, float | None, float, float | None, float | None]],
+            list[tuple[str, str, float | None, float | None, float | None, float, float | None, float | None]],
             conn.execute(
                 """
                 SELECT code, trade_date, open, high, low, close, volume, amount
@@ -186,14 +186,27 @@ def calculate_one(code: str, quotes: pd.DataFrame) -> list[IndicatorRecord]:
     return records
 
 
-def save_indicators(records: Iterable[IndicatorRecord]) -> int:
-    """以UPSERT方式保存指标；发生异常时整体回滚。"""
+def save_indicators(
+    records: Iterable[IndicatorRecord],
+    *,
+    replace_kdj_for_codes: Iterable[str] = (),
+) -> int:
+    """以UPSERT方式保存指标；可按代码完整替换KDJ历史序列。"""
     batch: list[IndicatorRecord] = list(records)
+    codes_to_replace: set[str] = set(replace_kdj_for_codes)
     if not batch:
         return 0
 
     conn: sqlite3.Connection = connect()
     try:
+        for code in codes_to_replace:
+            _ = conn.execute(
+                """
+                DELETE FROM indicators
+                WHERE code = ? AND indicator_name IN ('kdj_k', 'kdj_d', 'kdj_j')
+                """,
+                (code,),
+            )
         _ = conn.executemany(_UPSERT_SQL, batch)
         conn.commit()
     except Exception:
@@ -222,7 +235,7 @@ def main() -> None:
         if not records:
             print(f"[跳过] {code}：没有可计算的行情数据")
             continue
-        saved: int = save_indicators(records)
+        saved: int = save_indicators(records, replace_kdj_for_codes=(code,))
         total_records += saved
         successful += 1
         print(
