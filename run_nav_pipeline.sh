@@ -4,7 +4,7 @@
 
 set -Eeuo pipefail
 
-PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 TEST_DB_PATH="${PROJECT_ROOT}/data/test_fund_rotation.db"
 PYTHON="${PROJECT_ROOT}/.venv/bin/python"
 
@@ -18,15 +18,36 @@ if [[ ! -x "${PYTHON}" ]]; then
     exit 1
 fi
 
+if [[ -L "${PROJECT_ROOT}/data" || -L "${TEST_DB_PATH}" ]]; then
+    echo "[失败] data目录或测试数据库是符号链接，拒绝继续以防误连生产库。" >&2
+    exit 1
+fi
+
 if [[ ! -f "${TEST_DB_PATH}" ]]; then
     echo "[失败] Source测试数据库不存在：${TEST_DB_PATH}" >&2
     echo "[保护] 不自动创建数据库，也不会连接生产数据库。" >&2
     exit 1
 fi
 
+REAL_PROJECT_ROOT="$(realpath -e -- "${PROJECT_ROOT}")"
+REAL_TEST_DB_PATH="$(realpath -e -- "${TEST_DB_PATH}")"
+EXPECTED_TEST_DB_PATH="${REAL_PROJECT_ROOT}/data/test_fund_rotation.db"
+if [[ "${REAL_TEST_DB_PATH}" != "${EXPECTED_TEST_DB_PATH}" ]]; then
+    echo "[失败] 测试数据库实际路径不在Source项目data目录中。" >&2
+    echo "[保护] 期望：${EXPECTED_TEST_DB_PATH}" >&2
+    echo "[保护] 实际：${REAL_TEST_DB_PATH}" >&2
+    exit 1
+fi
+
 # 强制固定到Source测试库，避免误操作正式生产数据库。
-export FUND_ROTATION_DB_PATH="${TEST_DB_PATH}"
+export FUND_ROTATION_DB_PATH="${EXPECTED_TEST_DB_PATH}"
 cd "${PROJECT_ROOT}"
+
+LOG_DIR="${PROJECT_ROOT}/OutPut/logs"
+mkdir -p "${LOG_DIR}"
+LOG_FILE="${LOG_DIR}/nav_pipeline_$(date +%Y%m%d_%H%M%S).log"
+exec > >(tee -a "${LOG_FILE}") 2>&1
+echo "[日志] 本次运行日志：${LOG_FILE}"
 
 echo
 echo "[2/4] 检查Python语法..."
