@@ -178,7 +178,11 @@ def run_tests() -> int:
 
         print("=" * 78)
         print("基金轮动 V2.0 - 测试A价格敏感性 + 测试B数据库零写入")
-        git_result = subprocess.run(\n            ["git", "rev-parse", "HEAD"],\n            cwd=Path(__file__).resolve().parents[1],\n            check=True, capture_output=True, text=True,\n        )\n        print(f"代码版本：{git_result.stdout.strip()}")
+        git_result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True, capture_output=True, text=True,
+        )\n        print(f"代码版本：{git_result.stdout.strip()}")
         print(f"数据库：{database_path}")
         print(f"模拟交易日：{trade_date} | 数据模式：SIMULATED_CURRENT_PRICE")
         print("注意：行情源时间可能晚于14:45；只用于功能敏感性测试，不用于回测或实盘信号。")
