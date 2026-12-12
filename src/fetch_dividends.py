@@ -178,6 +178,10 @@ def main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
+    # 即使主流程未启用通用初始化开关，也先执行幂等迁移，确保旧库具备payment_date列。
+    from .init_db import initialize_db
+
+    initialize_db()
     etf_codes: set[str] = set(load_etf_codes())
     print("=" * 65)
     print("基金轮动 V2.0 - ETF历史分红采集")
