@@ -9,6 +9,7 @@ import re
 import time
 from datetime import datetime
 from typing import TypedDict, cast
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -192,6 +193,7 @@ def save_realtime_quotes(records: list[RealtimeQuote]) -> int:
             item["published_nav"],
             item["currency"],
             item["raw_data"],
+            datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds"),
         )
         for item in records
     ]
@@ -200,30 +202,16 @@ def save_realtime_quotes(records: list[RealtimeQuote]) -> int:
     try:
         conn.executemany(
             """
-            INSERT INTO realtime_quotes (
+            INSERT OR IGNORE INTO realtime_quotes (
                 code, quote_time, latest_price, previous_close,
                 open_price, high_price, low_price, change_amount,
                 change_percent, volume_hands, amount_yuan, iopv,
-                published_nav, currency, raw_data
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(code, quote_time) DO UPDATE SET
-                latest_price=excluded.latest_price,
-                previous_close=excluded.previous_close,
-                open_price=excluded.open_price,
-                high_price=excluded.high_price,
-                low_price=excluded.low_price,
-                change_amount=excluded.change_amount,
-                change_percent=excluded.change_percent,
-                volume_hands=excluded.volume_hands,
-                amount_yuan=excluded.amount_yuan,
-                iopv=excluded.iopv,
-                published_nav=excluded.published_nav,
-                currency=excluded.currency,
-                raw_data=excluded.raw_data,
-                fetched_at=CURRENT_TIMESTAMP
+                published_nav, currency, raw_data, fetched_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
+        inserted_count = conn.total_changes
         conn.executemany(
             """
             UPDATE etf_master
@@ -241,7 +229,7 @@ def save_realtime_quotes(records: list[RealtimeQuote]) -> int:
         raise
     finally:
         conn.close()
-    return len(rows)
+    return inserted_count
 
 
 def main() -> None:
@@ -271,6 +259,8 @@ def main() -> None:
 
     round_number = 0
     success_total = 0
+    saved_total = 0
+    duplicate_total = 0
     failure_total = 0
     while iterations == 0 or round_number < iterations:
         if round_number > 0:
@@ -282,6 +272,9 @@ def main() -> None:
             records, errors = fetch_realtime_quotes(target_codes)
             saved = save_realtime_quotes(records)
             success_total += len(records)
+            saved_total += saved
+            duplicate_count = len(records) - saved
+            duplicate_total += duplicate_count
             failure_total += len(errors)
             for item in records:
                 print(
@@ -292,7 +285,10 @@ def main() -> None:
                 )
             for error in errors:
                 print(f"[失败] {error}")
-            print(f"[本轮结果] 成功{len(records)}只，失败{len(errors)}只，写入/更新{saved}条")
+            print(
+                f"[本轮结果] 成功{len(records)}只，失败{len(errors)}只，"
+                f"新增保存{saved}条，重复快照跳过{duplicate_count}条"
+            )
         except Exception as exc:
             failure_total += len(target_codes)
             print(f"[采集失败] {type(exc).__name__}: {exc}")
@@ -303,7 +299,12 @@ def main() -> None:
             print(f"[等待] {sleep_seconds:g}秒后进行下一轮")
 
     print("=" * 60)
-    print(f"累计成功记录：{success_total} | 累计失败数：{failure_total}")
+    print(
+        f"累计采集成功：{success_total}条 | "
+        f"新增保存：{saved_total}条 | "
+        f"重复快照跳过：{duplicate_total}条 | "
+        f"采集失败：{failure_total}条"
+    )
     print("实时行情采集结束。")
 
 
