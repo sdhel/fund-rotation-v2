@@ -259,6 +259,36 @@ def print_report(
         print("\n[失败] 发现数据质量错误，请检查异常明细。")
 
 
+def run_quality_check(
+    strict: bool = False,
+    codes: list[str] | None = None,
+) -> int:
+    """供统一主流程调用的质量检查入口；数据库连接保持只读。"""
+    if not DB_PATH.exists():
+        print(f"[失败] 数据库文件不存在：{DB_PATH}")
+        return 1
+
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = connect_readonly()
+        summaries, issues, total_records = validate_nav(conn, codes)
+        print_report(summaries, issues, total_records)
+    except (sqlite3.Error, ValueError) as exc:
+        print(f"[失败] 数据质量检查无法完成：{type(exc).__name__}: {exc}")
+        return 1
+    finally:
+        if conn is not None:
+            conn.close()
+
+    has_errors: bool = any(issue["level"] == "ERROR" for issue in issues)
+    has_warnings: bool = any(issue["level"] == "WARNING" for issue in issues)
+
+    if has_errors or (strict and has_warnings):
+        return 1
+
+    return 0
+
+
 def main() -> int:
     """命令行入口；默认警告不阻断，--strict可将警告视为失败。"""
     parser = argparse.ArgumentParser(
@@ -276,33 +306,10 @@ def main() -> int:
         help="严格模式：存在警告时也返回失败状态",
     )
     args = parser.parse_args()
-
-    if not DB_PATH.exists():
-        print(f"[失败] 数据库文件不存在：{DB_PATH}")
-        return 1
-
-    conn: sqlite3.Connection | None = None
-    try:
-        conn = connect_readonly()
-        summaries, issues, total_records = validate_nav(
-            conn,
-            cast(list[str] | None, args.codes),
-        )
-        print_report(summaries, issues, total_records)
-    except (sqlite3.Error, ValueError) as exc:
-        print(f"[失败] 数据质量检查无法完成：{type(exc).__name__}: {exc}")
-        return 1
-    finally:
-        if conn is not None:
-            conn.close()
-
-    has_errors: bool = any(issue["level"] == "ERROR" for issue in issues)
-    has_warnings: bool = any(issue["level"] == "WARNING" for issue in issues)
-
-    if has_errors or (bool(args.strict) and has_warnings):
-        return 1
-
-    return 0
+    return run_quality_check(
+        strict=bool(args.strict),
+        codes=cast(list[str] | None, args.codes),
+    )
 
 
 if __name__ == "__main__":
