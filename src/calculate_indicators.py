@@ -51,10 +51,10 @@ def load_quote_history() -> dict[str, pd.DataFrame]:
     conn: sqlite3.Connection = connect()
     try:
         rows = cast(
-            list[tuple[str, str, float, float | None, float | None]],
+            list[tuple[str, str, float | None, float | None, float, float | None, float | None]],
             conn.execute(
                 """
-                SELECT code, trade_date, close, volume, amount
+                SELECT code, trade_date, open, high, low, close, volume, amount
                 FROM daily_quotes
                 WHERE close IS NOT NULL AND close > 0
                 ORDER BY code, trade_date
@@ -64,22 +64,42 @@ def load_quote_history() -> dict[str, pd.DataFrame]:
     finally:
         conn.close()
 
-    grouped: dict[str, list[tuple[str, float, float | None, float | None]]] = {}
-    for code, trade_date, close, volume, amount in rows:
-        grouped.setdefault(code, []).append((trade_date, close, volume, amount))
+    grouped: dict[str, list[tuple[object, ...]]] = {}
+    for row in rows:
+        code = str(row[0])
+        grouped.setdefault(code, []).append(tuple(row[1:]))
 
     result: dict[str, pd.DataFrame] = {}
     for code, items in grouped.items():
         frame: pd.DataFrame = pd.DataFrame(
             items,
-            columns=("trade_date", "close", "volume", "amount"),
+            columns=("trade_date", "open", "high", "low", "close", "volume", "amount"),
         )
-        frame["close"] = pd.to_numeric(frame["close"], errors="coerce")
-        frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce")
-        frame["amount"] = pd.to_numeric(frame["amount"], errors="coerce")
+        for column in ("open", "high", "low", "close", "volume", "amount"):
+            frame[column] = pd.to_numeric(frame[column], errors="coerce")
         frame = frame.dropna(subset=["close"]).sort_values("trade_date").reset_index(drop=True)
         result[code] = frame
     return result
+
+
+def calculate_kdj(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """按标准OHLC RSV及K/D递推平滑计算KDJ，返回K、D、J。"""
+    highest_9: pd.Series = high.rolling(window=9, min_periods=9).max()
+    lowest_9: pd.Series = low.rolling(window=9, min_periods=9).min()
+    price_range: pd.Series = (highest_9 - lowest_9).replace(0.0, math.nan)
+    rsv: pd.Series = ((close - lowest_9) / price_range) * 100.0
+    k_value: pd.Series = rsv.ewm(
+        alpha=1.0 / 3.0, adjust=False, min_periods=9
+    ).mean()
+    d_value: pd.Series = k_value.ewm(
+        alpha=1.0 / 3.0, adjust=False, min_periods=9
+    ).mean()
+    j_value: pd.Series = 3.0 * k_value - 2.0 * d_value
+    return k_value, d_value, j_value
 
 
 def calculate_one(code: str, quotes: pd.DataFrame) -> list[IndicatorRecord]:
@@ -104,15 +124,18 @@ def calculate_one(code: str, quotes: pd.DataFrame) -> list[IndicatorRecord]:
     ).mean()
     frame["macd_hist"] = (frame["macd_dif"] - frame["macd_dea"]) * 2.0
 
-    lowest_9: pd.Series = close.rolling(window=9, min_periods=9).min()
-    highest_9: pd.Series = close.rolling(window=9, min_periods=9).max()
-    price_range: pd.Series = (highest_9 - lowest_9).replace(0.0, math.nan)
-    rsv: pd.Series = ((close - lowest_9) / price_range) * 100.0
-    frame["kdj_k"] = rsv.ewm(alpha=1.0 / 3.0, adjust=False, min_periods=9).mean()
-    frame["kdj_d"] = frame["kdj_k"].ewm(
-        alpha=1.0 / 3.0, adjust=False, min_periods=9
-    ).mean()
-    frame["kdj_j"] = 3.0 * frame["kdj_k"] - 2.0 * frame["kdj_d"]
+    if {"high", "low"}.issubset(frame.columns):
+        high: pd.Series = cast(pd.Series, frame["high"]).astype("float64")
+        low: pd.Series = cast(pd.Series, frame["low"]).astype("float64")
+        k_value, d_value, j_value = calculate_kdj(high, low, close)
+        frame["kdj_k"] = k_value
+        frame["kdj_d"] = d_value
+        frame["kdj_j"] = j_value
+    else:
+        # 不允许退回close-only算法，避免正式与盘中KDJ口径不一致。
+        frame["kdj_k"] = math.nan
+        frame["kdj_d"] = math.nan
+        frame["kdj_j"] = math.nan
 
     change: pd.Series = close.diff()
     gains: pd.Series = change.clip(lower=0.0)
