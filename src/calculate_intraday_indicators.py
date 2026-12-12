@@ -96,7 +96,22 @@ def validate_snapshot(snapshot: IntradaySnapshot, trade_date: str) -> None:
         raise ValueError(f"{snapshot['code']} 快照日期与目标交易日不一致")
     if not EARLIEST_SNAPSHOT_TIME <= parsed_time.time() <= LATEST_SNAPSHOT_TIME:
         raise ValueError(
-            f"{snapshot['code']} 快照时间{parsed_time.strftime('%H:%M:%S')}不在14:40-14:50有效窗口"
+            f"{snapshot['code']} 快照时间{parsed_time.strftime('%H:%M:%S')}不在14:44-14:46有效窗口"
+        )
+    try:
+        fetched_at: datetime = datetime.fromisoformat(snapshot["fetched_at"])
+    except ValueError as exc:
+        raise ValueError(f"{snapshot['code']} 本地采集时间格式错误") from exc
+    if fetched_at.tzinfo is None:
+        fetched_at = fetched_at.replace(tzinfo=SHANGHAI_TZ)
+    source_time: datetime = parsed_time.replace(tzinfo=SHANGHAI_TZ)
+    snapshot_age_seconds: float = (
+        fetched_at.astimezone(SHANGHAI_TZ) - source_time
+    ).total_seconds()
+    if snapshot_age_seconds < -60.0 or snapshot_age_seconds > 180.0:
+        raise ValueError(
+            f"{snapshot['code']} 实时快照已过期或时间异常："
+            f"采集时间与行情时间相差{snapshot_age_seconds:.0f}秒"
         )
 
     open_price: float | None = snapshot["open_price"]
