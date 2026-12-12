@@ -48,10 +48,14 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/nav_pipeline_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee -a "${LOG_FILE}") 2>&1
 echo "[日志] 本次运行日志：${LOG_FILE}"
+trap 'status=$?; echo "[异常退出] 脚本行号：${LINENO}，退出码：${status}" >&2' ERR
 
 echo
 echo "[2/4] 检查Python语法..."
-"${PYTHON}" -m compileall -q src
+if ! "${PYTHON}" -m compileall -q src; then
+    echo "[失败] src目录Python语法检查失败，流水线停止。" >&2
+    exit 1
+fi
 echo "[通过] src目录全部Python模块语法检查通过。"
 
 echo
