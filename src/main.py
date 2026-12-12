@@ -23,6 +23,7 @@ class ExecutionConfig(TypedDict):
     run_today_historical_quotes: int
     run_latest_nav: int
     run_latest_official_nav: int
+    run_validate_nav: int
     run_technical_indicators: int
     run_dividends: int
     run_scoring: int
@@ -74,6 +75,7 @@ def load_pipeline_config() -> PipelineConfig:
         "run_today_historical_quotes",
         "run_latest_nav",
         "run_latest_official_nav",
+        "run_validate_nav",
         "run_technical_indicators",
         "run_dividends",
         "run_scoring",
@@ -104,14 +106,14 @@ def load_pipeline_config() -> PipelineConfig:
 
 def _invoke_cli(
     module_name: str,
-    entry_point: Callable[[], None],
+    entry_point: Callable[[], int | None],
     arguments: Sequence[str],
-) -> None:
+) -> int | None:
     """在当前进程中调用已有模块的CLI入口，并安全恢复命令行参数。"""
     original_argv: list[str] = sys.argv
     sys.argv = [module_name, *arguments]
     try:
-        entry_point()
+        return entry_point()
     finally:
         sys.argv = original_argv
 
@@ -119,7 +121,7 @@ def _invoke_cli(
 def _run_stage(
     stage_name: str,
     switch: int,
-    action: Callable[[], None],
+    action: Callable[[], int | None],
 ) -> None:
     """根据0/1开关执行或跳过一个过程；执行失败时停止后续流程。"""
     if type(switch) is not int or switch not in (0, 1):
@@ -130,7 +132,9 @@ def _run_stage(
         return
 
     print(f"\n[开始] {stage_name}")
-    action()
+    result: int | None = action()
+    if type(result) is int and result != 0:
+        raise RuntimeError(f"{stage_name}执行失败，子模块退出码：{result}")
     print(f"[完成] {stage_name}")
 
 
@@ -191,10 +195,16 @@ def _fetch_latest_nav() -> None:
     _invoke_cli("fetch_nav", nav_main, [])
 
 
-def _fetch_latest_official_nav() -> None:
+def _fetch_latest_official_nav() -> int:
     from .fetch_nav_history import fetch_latest_nav
 
-    fetch_latest_nav()
+    return fetch_latest_nav()
+
+
+def _validate_nav_quality() -> int:
+    from .validate_nav import run_quality_check
+
+    return run_quality_check()
 
 
 def _calculate_technical_indicators() -> None:
@@ -252,6 +262,11 @@ def main() -> None:
         "3.4 获取最新正式净值并写入daily_nav",
         switches["run_latest_official_nav"],
         _fetch_latest_official_nav,
+    )
+    _run_stage(
+        "3.5 历史净值数据质量检查",
+        switches["run_validate_nav"],
+        _validate_nav_quality,
     )
 
     _run_stage(
