@@ -68,8 +68,12 @@ CREATE TABLE IF NOT EXISTS distributions (
     record_date TEXT,
     cash_per_unit REAL,
     announcement_date TEXT,
+    payment_date TEXT,
     source TEXT
 );
+
+CREATE INDEX IF NOT EXISTS idx_distributions_dedup
+    ON distributions (code, ex_date, record_date, cash_per_unit);
 
 CREATE TABLE IF NOT EXISTS indicators (
     code TEXT NOT NULL,
@@ -104,6 +108,19 @@ def initialize_db() -> None:
     conn = connect()
     try:
         conn.executescript(SCHEMA)
+
+        # 兼容已经存在的distributions旧表：只新增字段，不删除或改写历史数据。
+        distribution_columns: set[str] = {
+            str(row[1])
+            for row in conn.execute("PRAGMA table_info(distributions)").fetchall()
+        }
+        if "payment_date" not in distribution_columns:
+            conn.execute("ALTER TABLE distributions ADD COLUMN payment_date TEXT")
+
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_distributions_dedup
+            ON distributions (code, ex_date, record_date, cash_per_unit)
+        """)
         conn.commit()
     except Exception:
         conn.rollback()
