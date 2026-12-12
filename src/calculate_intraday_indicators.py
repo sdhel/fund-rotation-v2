@@ -20,8 +20,8 @@ from .calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_on
 from .db import connect
 
 SHANGHAI_TZ: ZoneInfo = ZoneInfo("Asia/Shanghai")
-EARLIEST_SNAPSHOT_TIME: time = time(14, 40)
-LATEST_SNAPSHOT_TIME: time = time(14, 50)
+EARLIEST_SNAPSHOT_TIME: time = time(14, 44)
+LATEST_SNAPSHOT_TIME: time = time(14, 46)
 
 
 class IntradaySnapshot(TypedDict):
