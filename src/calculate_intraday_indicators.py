@@ -44,8 +44,40 @@ def _normalize_trade_date(value: str) -> str:
     return parsed.strftime("%Y-%m-%d")
 
 
+def _snapshot_from_row(row: tuple[object, ...]) -> IntradaySnapshot:
+    """将数据库行转换为强类型盘中快照。"""
+    return {
+        "code": str(row[0]),
+        "quote_time": str(row[1]),
+        "latest_price": float(cast(float, row[2])),
+        "open_price": float(cast(float, row[3])) if row[3] is not None else None,
+        "high_price": float(cast(float, row[4])) if row[4] is not None else None,
+        "low_price": float(cast(float, row[5])) if row[5] is not None else None,
+        "volume_hands": float(cast(float, row[6])) if row[6] is not None else None,
+        "amount_yuan": float(cast(float, row[7])) if row[7] is not None else None,
+        "fetched_at": str(row[8]),
+    }
+
+
+def select_latest_valid_snapshot(
+    candidates: list[IntradaySnapshot],
+    trade_date: str,
+) -> IntradaySnapshot | None:
+    """按行情源时间倒序选择14:44—14:46窗口内最新且完整有效的快照。"""
+    ordered: list[IntradaySnapshot] = sorted(
+        candidates, key=lambda item: item["quote_time"], reverse=True
+    )
+    for snapshot in ordered:
+        try:
+            validate_snapshot(snapshot, trade_date)
+        except (ValueError, TypeError, OverflowError):
+            continue
+        return snapshot
+    return None
+
+
 def load_intraday_snapshots(trade_date: str) -> dict[str, IntradaySnapshot]:
-    """读取指定交易日每只ETF最新一条实时快照。"""
+    """筛选14:44—14:46候选快照，并为每只ETF选择最新的有效一条。"""
     normalized_date: str = _normalize_trade_date(trade_date)
     compact_date: str = normalized_date.replace("-", "")
     conn: sqlite3.Connection = connect()
@@ -58,6 +90,7 @@ def load_intraday_snapshots(trade_date: str) -> dict[str, IntradaySnapshot]:
                        low_price, volume_hands, amount_yuan, fetched_at
                 FROM realtime_quotes
                 WHERE substr(quote_time, 1, 8) = ?
+                  AND substr(quote_time, 9, 6) BETWEEN '144400' AND '144600'
                 ORDER BY code, quote_time DESC
                 """,
                 (compact_date,),
@@ -66,22 +99,18 @@ def load_intraday_snapshots(trade_date: str) -> dict[str, IntradaySnapshot]:
     finally:
         conn.close()
 
-    snapshots: dict[str, IntradaySnapshot] = {}
+    candidates_by_code: dict[str, list[IntradaySnapshot]] = {}
     for row in rows:
-        code: str = str(row[0])
-        if code in snapshots:
-            continue
-        snapshots[code] = {
-            "code": code,
-            "quote_time": str(row[1]),
-            "latest_price": float(cast(float, row[2])),
-            "open_price": float(cast(float, row[3])) if row[3] is not None else None,
-            "high_price": float(cast(float, row[4])) if row[4] is not None else None,
-            "low_price": float(cast(float, row[5])) if row[5] is not None else None,
-            "volume_hands": float(cast(float, row[6])) if row[6] is not None else None,
-            "amount_yuan": float(cast(float, row[7])) if row[7] is not None else None,
-            "fetched_at": str(row[8]),
-        }
+        snapshot: IntradaySnapshot = _snapshot_from_row(row)
+        candidates_by_code.setdefault(snapshot["code"], []).append(snapshot)
+
+    snapshots: dict[str, IntradaySnapshot] = {}
+    for code, candidates in candidates_by_code.items():
+        selected: IntradaySnapshot | None = select_latest_valid_snapshot(
+            candidates, normalized_date
+        )
+        if selected is not None:
+            snapshots[code] = selected
     return snapshots
 
 
