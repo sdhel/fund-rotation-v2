@@ -187,6 +187,10 @@ def calculate_intraday_indicators(
 
     for error in errors:
         print(f"[数据不完整] {error}")
+    if errors:
+        raise RuntimeError(
+            f"盘中模拟指标未完整计算：成功{len(results)}只，异常{len(errors)}项；为避免不完整输入进入评分，本轮不返回部分结果"
+        )
     return results
 
 
