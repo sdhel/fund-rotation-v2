@@ -92,12 +92,22 @@ def calculate_kdj(
     lowest_9: pd.Series = low.rolling(window=9, min_periods=9).min()
     price_range: pd.Series = (highest_9 - lowest_9).replace(0.0, math.nan)
     rsv: pd.Series = ((close - lowest_9) / price_range) * 100.0
-    k_value: pd.Series = rsv.ewm(
-        alpha=1.0 / 3.0, adjust=False, min_periods=9
-    ).mean()
-    d_value: pd.Series = k_value.ewm(
-        alpha=1.0 / 3.0, adjust=False, min_periods=9
-    ).mean()
+    k_values: list[float] = [math.nan] * len(rsv)
+    d_values: list[float] = [math.nan] * len(rsv)
+    previous_k: float = 50.0
+    previous_d: float = 50.0
+    for index, raw_rsv in enumerate(rsv.tolist()):
+        if raw_rsv is None or pd.isna(raw_rsv):
+            continue
+        current_rsv: float = float(cast(float | int, raw_rsv))
+        current_k: float = (2.0 * previous_k + current_rsv) / 3.0
+        current_d: float = (2.0 * previous_d + current_k) / 3.0
+        k_values[index] = current_k
+        d_values[index] = current_d
+        previous_k = current_k
+        previous_d = current_d
+    k_value: pd.Series = pd.Series(k_values, index=rsv.index, dtype="float64")
+    d_value: pd.Series = pd.Series(d_values, index=rsv.index, dtype="float64")
     j_value: pd.Series = 3.0 * k_value - 2.0 * d_value
     return k_value, d_value, j_value
 
