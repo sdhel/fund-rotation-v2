@@ -213,6 +213,14 @@ def _calculate_technical_indicators() -> None:
     indicators_main()
 
 
+def _fetch_dividends() -> int:
+    """采集当前年度ETF分红；历史补录通过独立CLI指定年份区间。"""
+    from .fetch_dividends import main as dividends_main
+
+    result: int | None = _invoke_cli("fetch_dividends", dividends_main, [])
+    return result if type(result) is int else 0
+
+
 def _not_implemented(stage_name: str) -> None:
     """防止尚未开发的流程被误认为已执行。"""
     raise NotImplementedError(
@@ -277,7 +285,7 @@ def main() -> None:
     _run_stage(
         "5. 导入/更新分红数据",
         switches["run_dividends"],
-        lambda: _not_implemented("分红数据采集"),
+        _fetch_dividends,
     )
     _run_stage(
         "6. 计算综合评分",
