@@ -11,8 +11,6 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from pathlib import Path
-from typing import cast
-from zoneinfo import ZoneInfo
 
 from .calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_one, load_quote_history
 from .calculate_intraday_indicators import (
@@ -22,7 +20,6 @@ from .calculate_intraday_indicators import (
 from .db import DB_PATH
 from .fetch_realtime_quotes import RealtimeQuote, fetch_realtime_quotes, load_etf_codes
 
-SHANGHAI_TZ: ZoneInfo = ZoneInfo("Asia/Shanghai")
 EXPECTED_TEST_DB: Path = Path(__file__).resolve().parents[1] / "data" / "test_fund_rotation.db"
 KDJ_NAMES: tuple[str, ...] = ("kdj_k", "kdj_d", "kdj_j")
 
@@ -117,11 +114,12 @@ def run_simulation() -> int:
     print("说明：模拟时间固定为14:45；行情源时间保留展示；不是实际14:45历史快照。")
     print("说明：本模块不保存实时快照，不写daily_quotes或正式indicators。")
     print("=" * 76)
+    quotes_by_code: dict[str, RealtimeQuote] = {item["code"]: item for item in quotes}
     for code in codes:
         values: dict[str, float] = {
             name: value for _, _, name, value in results[code]
         }
-        quote = next(item for item in quotes if item["code"] == code)
+        quote: RealtimeQuote = quotes_by_code[code]
         print(
             f"[成功] {code} | 最新可得价={quote['latest_price']:.4f} "
             f"| 行情源时间={source_times[code]} "
