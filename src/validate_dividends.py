@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from datetime import date
 from typing import cast
 
 from .db import connect
@@ -72,13 +73,28 @@ def run_quality_check(codes: Sequence[str] | None = None) -> int:
         source = row[5]
         counts[code] = counts.get(code, 0) + 1
 
-        if not ex_date or not record_date:
+        if code not in etf_codes:
             errors += 1
-            print(f"[ERROR] {code} | 除息日或权益登记日缺失")
+            print(f"[ERROR] {code} | 分红记录对应代码不在etf_master中")
+
+        for field_name, field_value in (("除息日", ex_date), ("权益登记日", record_date)):
+            try:
+                if not isinstance(field_value, str) or date.fromisoformat(field_value).isoformat() != field_value:
+                    raise ValueError("日期不是标准YYYY-MM-DD格式")
+            except ValueError:
+                errors += 1
+                print(f"[ERROR] {code} | {field_name}无效：{field_value!r}")
         if not isinstance(cash_per_unit, (int, float)) or not math.isfinite(float(cash_per_unit)) or float(cash_per_unit) <= 0:
             errors += 1
             print(f"[ERROR] {code} | 分红金额无效：{cash_per_unit!r}")
-        if not payment_date:
+        if payment_date:
+            try:
+                if not isinstance(payment_date, str) or date.fromisoformat(payment_date).isoformat() != payment_date:
+                    raise ValueError("日期不是标准YYYY-MM-DD格式")
+            except ValueError:
+                errors += 1
+                print(f"[ERROR] {code} | 发放日无效：{payment_date!r}")
+        else:
             warnings += 1
             print(f"[WARNING] {code} | {ex_date} | 发放日为空（可能为旧版本历史记录）")
         if not source:
