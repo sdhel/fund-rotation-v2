@@ -191,7 +191,7 @@ def save_nav_records(records: list[NavRecord]) -> None:
 
 
 
-def fetch_latest_nav() -> None:
+def fetch_latest_nav() -> int:
     """获取每只ETF最近30个自然日内最新正式净值并写入daily_nav。"""
     end_date: date = date.today()
     start_date: date = end_date - timedelta(days=30)
@@ -239,6 +239,10 @@ def fetch_latest_nav() -> None:
 
     print(f"采集成功：{success}只 | 采集失败：{failed}只")
     print("采集结束。")
+
+    if failed > 0 or not latest_records:
+        return 1
+    return 0
 
 
 def main() -> int:
