@@ -218,7 +218,12 @@ def _fetch_dividends() -> int:
     from .fetch_dividends import main as dividends_main
 
     result: int | None = _invoke_cli("fetch_dividends", dividends_main, [])
-    return result if type(result) is int else 0
+    if type(result) is int and result != 0:
+        return result
+
+    from .validate_dividends import run_quality_check
+
+    return run_quality_check()
 
 
 def _not_implemented(stage_name: str) -> None:
