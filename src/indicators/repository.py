@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS indicator_results_v32 (
     sample_start TEXT,
     sample_end TEXT,
     sample_count INTEGER NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'raw',
     formula_version TEXT NOT NULL,
     computed_at TEXT NOT NULL,
     PRIMARY KEY (code, trade_date, indicator_name, batch_id)
@@ -89,6 +90,10 @@ class IndicatorObservation:
 def initialize_indicator_schema(conn: sqlite3.Connection) -> None:
     """Create only additive V3.2 tables; never alter or delete legacy tables."""
     conn.executescript(SCHEMA)
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(indicator_results_v32)")}
+    if "unit" not in columns:
+        conn.execute("ALTER TABLE indicator_results_v32 ADD COLUMN unit TEXT NOT NULL DEFAULT 'raw'")
+    conn.commit()
 
 
 def save_indicator_batch(
@@ -126,7 +131,7 @@ def save_indicator_batch(
             value, item.result.status, item.result.reason,
             json.dumps(dict(item.params), ensure_ascii=False, sort_keys=True, allow_nan=False),
             item.input_price_basis, item.source_ref, item.sample_start, item.sample_end,
-            item.result.sample_count, FORMULA_VERSION, created_at,
+            item.result.sample_count, item.unit, FORMULA_VERSION, created_at,
         ))
     try:
         conn.execute("BEGIN")
@@ -141,8 +146,8 @@ def save_indicator_batch(
             """INSERT INTO indicator_results_v32
             (code,trade_date,indicator_name,batch_id,run_id,value,status,reason,
              params_json,input_price_basis,source_ref,sample_start,sample_end,
-             sample_count,formula_version,computed_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             sample_count,unit,formula_version,computed_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             result_rows,
         )
         conn.commit()
