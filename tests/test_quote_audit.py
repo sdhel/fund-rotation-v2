@@ -75,6 +75,21 @@ class QuoteAuditTests(unittest.TestCase):
             self.conn.execute("SELECT COUNT(*) FROM quote_ingestion_batches").fetchone()[0], 0
         )
 
+    def test_zero_volume_is_retained_as_invalid_with_reason(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-15", 1.001, 1.003, 1.000, 1.002, 0.0, 0.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261215", "20261215"
+        )
+        self.assertEqual(count, 1)
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "ZERO_TRADE_VOLUME"))
+
     def test_empty_batch_is_noop(self) -> None:
         self.assertEqual(
             save_quote_ingestion_batch(self.conn, [], "20261214", "20261214"),
