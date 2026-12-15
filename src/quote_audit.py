@@ -3,7 +3,7 @@
 The Tencent/AKShare response is normalized by fetch_quotes.py before persistence.
 This repository stores that normalized source row and its fingerprint. It does not
 claim that an exchange-calendar check has passed: without a pinned calendar feed,
-records remain PENDING_CALENDAR and cannot be treated as V3.2-valid inputs.
+otherwise-valid records remain PENDING_CALENDAR.
 """
 from __future__ import annotations
 
@@ -74,26 +74,41 @@ def initialize_quote_audit_schema(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
+    prices = {
+        "open": record.open, "high": record.high,
+        "low": record.low, "close": record.close,
+    }
+    for name, value in prices.items():
+        if not math.isfinite(value):
+            return "INVALID", f"NON_FINITE_{name.upper()}"
+        if value <= 0:
+            return "INVALID", f"NON_POSITIVE_{name.upper()}"
+    if record.high < max(record.open, record.low, record.close):
+        return "INVALID", "INVALID_OHLC_HIGH"
+    if record.low > min(record.open, record.high, record.close):
+        return "INVALID", "INVALID_OHLC_LOW"
+    for name, value in (("volume", record.volume), ("amount", record.amount)):
+        if value is None:
+            return "INVALID", f"MISSING_{name.upper()}"
+        if not math.isfinite(value):
+            return "INVALID", f"NON_FINITE_{name.upper()}"
+        if value < 0:
+            return "INVALID", f"NEGATIVE_{name.upper()}"
+        if value == 0:
+            return "INVALID", f"ZERO_TRADE_{name.upper()}"
+    return "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"
+
+
 def _canonical_row(record: QuoteIngestionRecord) -> str:
+    payload = asdict(record)
+    for key, value in tuple(payload.items()):
+        if isinstance(value, float) and not math.isfinite(value):
+            payload[key] = repr(value)
     return json.dumps(
-        asdict(record), ensure_ascii=False, sort_keys=True,
+        payload, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"), allow_nan=False,
     )
-
-
-def _validate_record(record: QuoteIngestionRecord) -> None:
-    if not record.code.strip() or not record.trade_date.strip():
-        raise ValueError("code and trade_date are required")
-    prices = (record.open, record.high, record.low, record.close)
-    if not all(math.isfinite(value) and value > 0 for value in prices):
-        raise ValueError("OHLC values must be positive and finite")
-    if record.high < max(record.open, record.low, record.close):
-        raise ValueError("high must be >= open, low, and close")
-    if record.low > min(record.open, record.high, record.close):
-        raise ValueError("low must be <= open, high, and close")
-    for name, value in (("volume", record.volume), ("amount", record.amount)):
-        if value is None or not math.isfinite(value) or value <= 0:
-            raise ValueError(f"{name} must be positive and finite for an effective ETF session")
 
 
 def save_quote_ingestion_batch(
@@ -102,10 +117,11 @@ def save_quote_ingestion_batch(
     requested_start: str,
     requested_end: str,
 ) -> tuple[str, int]:
-    """Atomically upsert legacy daily_quotes and append provenance records.
+    """Atomically upsert daily_quotes and append source/quality audit records.
 
-    The exchange calendar is deliberately marked UNVERIFIED. Existing legacy
-    rows are not retroactively assigned a source or quality status.
+    Existing legacy rows are not retroactively assigned a source or quality status.
+    Known invalid OHLCV rows are retained with an INVALID reason. Other rows remain
+    PENDING_CALENDAR until a pinned exchange calendar is connected and checked.
     """
     if not requested_start or not requested_end or requested_start > requested_end:
         raise ValueError("a valid requested date range is required")
@@ -120,16 +136,18 @@ def save_quote_ingestion_batch(
     seen: set[tuple[str, str]] = set()
 
     for record in records:
-        _validate_record(record)
+        if not record.code.strip() or not record.trade_date.strip():
+            raise ValueError("code and trade_date are required")
         key = (record.code, record.trade_date)
         if key in seen:
             raise ValueError(f"duplicate code/trade_date in one ingestion batch: {key}")
         seen.add(key)
         row_json = _canonical_row(record)
         fingerprint = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        quality_status, quality_reason = _quality_decision(record)
         rows.append((
             batch_id, record.code, record.trade_date, fingerprint, row_json,
-            "PASS", "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED", fetched_at,
+            "PASS", quality_status, quality_reason, fetched_at,
         ))
         quote_rows.append((
             record.code, record.trade_date, record.open, record.high, record.low,
@@ -147,7 +165,7 @@ def save_quote_ingestion_batch(
                 batch_id, SOURCE_ID, SOURCE_ENDPOINT, requested_start, requested_end,
                 fetched_at, len(rows), "UNVERIFIED",
                 "PENDING_CALENDAR",
-                "Rows passed OHLCV ingestion validation only; exchange-session calendar has not been verified.",
+                "Batch source captured; row-level OHLCV checks recorded separately; exchange calendar not verified.",
             ),
         )
         conn.executemany(
