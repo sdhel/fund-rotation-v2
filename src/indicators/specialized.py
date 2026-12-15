@@ -127,7 +127,14 @@ def dividend_adjusted_prices_verified(
         expected_basis = cash_share_basis_by_ex_date.get(event.ex_date)
         if expected_basis is None or event.share_basis != expected_basis:
             raise ValueError("cash dividend amount is not verified on the immediately preceding close share basis")
-    _quality(bars)
+    quality = _quality(bars)
+    date_to_index = {bar.session: i for i, bar in enumerate(bars)}
+    for event in eligible_dividends:
+        ex_index = date_to_index.get(event.ex_date)
+        if ex_index is None or ex_index == 0:
+            raise ValueError("missing ex-date row or immediately preceding exchange-session row")
+        if not quality[ex_index - 1].valid:
+            raise ValueError("immediately preceding exchange-session OHLCV is invalid; adjustment blocked")
     return dividend_adjusted_prices(bars, dividends, share_changes, as_of)
 
 
