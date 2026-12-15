@@ -1,0 +1,21 @@
+name: indicator-v32-tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/indicators/**"
+      - "tests/test_indicators_v32.py"
+      - ".github/workflows/indicator-v32-tests.yml"
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Compile indicator package
+        run: python -m compileall -q src/indicators
+      - name: Run V3.2 unit tests
+        run: python -m unittest tests.test_indicators_v32 -v
