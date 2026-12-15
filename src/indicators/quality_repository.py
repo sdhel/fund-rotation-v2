@@ -50,6 +50,8 @@ def save_input_quality_batch(
     for item in records:
         if not item.code.strip() or not item.source_ref.strip() or not item.calendar_version.strip():
             raise ValueError("code, source_ref, and calendar_version are required")
+        if item.quality.session != item.trade_date:
+            raise ValueError("quality session date must match the persisted trade date")
         if item.instrument_type not in {"ETF", "INDEX"}:
             raise ValueError("instrument_type must be ETF or INDEX")
         if item.quality.valid and item.quality.reason is not None:
