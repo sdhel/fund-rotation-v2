@@ -1,0 +1,89 @@
+"""Command-line tools for importing and applying official exchange calendars."""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+from pathlib import Path
+
+from ..db import connect
+from .calendar import (
+    import_official_calendar,
+    initialize_trading_calendar_schema,
+    validate_and_update_quote_audit,
+)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_days(path: Path) -> list[tuple[str, bool]]:
+    days: list[tuple[str, bool]] = []
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None or not {"calendar_date", "is_trading_day"}.issubset(reader.fieldnames):
+            raise ValueError("CSV must contain calendar_date,is_trading_day columns")
+        for line_number, row in enumerate(reader, start=2):
+            raw = str(row["is_trading_day"]).strip().lower()
+            if raw not in {"1", "0", "true", "false"}:
+                raise ValueError(f"invalid is_trading_day at CSV line {line_number}: {raw}")
+            days.append((str(row["calendar_date"]).strip(), raw in {"1", "true"}))
+    return days
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="官方交易所交易日历导入与行情核验")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    importer = subparsers.add_parser("import", help="导入官方公告整理的完整日历CSV")
+    importer.add_argument("--exchange", choices=("SSE", "SZSE"), required=True)
+    importer.add_argument("--version", required=True, help="例如 SSE-2026-v1")
+    importer.add_argument("--from-date", required=True, help="YYYY-MM-DD")
+    importer.add_argument("--to-date", required=True, help="YYYY-MM-DD")
+    importer.add_argument("--source-url", required=True, help="上交所或深交所官方公告URL")
+    importer.add_argument("--source-document", required=True, type=Path, help="已下载的官方公告原件")
+    importer.add_argument("--csv", required=True, type=Path, help="完整日历CSV，须包含区间内每一个自然日")
+    importer.add_argument("--verified-by", help="完成官方公告逐日复核的操作人")
+    importer.add_argument("--verification-note", help="复核依据和备注")
+
+    validator = subparsers.add_parser("validate", help="按已验证的官方日历核验某ETF某交易日")
+    validator.add_argument("--code", required=True)
+    validator.add_argument("--date", required=True, help="YYYY-MM-DD")
+
+    args = parser.parse_args()
+    conn = connect()
+    try:
+        initialize_trading_calendar_schema(conn)
+        if args.command == "import":
+            if not args.source_document.is_file() or not args.csv.is_file():
+                raise FileNotFoundError("官方公告原件或日历CSV文件不存在")
+            version_id = import_official_calendar(
+                conn,
+                exchange=args.exchange,
+                version_name=args.version,
+                valid_from=args.from_date,
+                valid_to=args.to_date,
+                source_url=args.source_url,
+                source_document_name=args.source_document.name,
+                source_document_sha256=_sha256(args.source_document),
+                days=_load_days(args.csv),
+                verified_by=args.verified_by,
+                verification_note=args.verification_note,
+            )
+            print(f"[成功] 日历版本已导入：{version_id}")
+            print(f"[状态] {'VERIFIED' if args.verified_by else 'PENDING_REVIEW'}")
+        else:
+            result = validate_and_update_quote_audit(conn, args.code, args.date)
+            print(f"ETF：{args.code} | 日期：{args.date} | 市场：{result.exchange}")
+            print(f"状态：{result.status} | 原因：{result.reason} | 日历版本：{result.version_name}")
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    main()
