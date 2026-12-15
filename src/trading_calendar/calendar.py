@@ -113,17 +113,27 @@ def import_official_calendar(
         raise ValueError("source_document_sha256 must be a 64-character SHA-256 hex digest")
     if not source_document_name.strip():
         raise ValueError("source_document_name is required")
+    if not version_name.strip():
+        raise ValueError("version_name is required")
     if (verified_by is None) != (verification_note is None):
         raise ValueError("verified_by and verification_note must be supplied together")
+    if verified_by is not None and (
+        not verified_by.strip() or not verification_note or not verification_note.strip()
+    ):
+        raise ValueError("verified_by and verification_note must be non-empty")
 
     normalized: dict[str, int] = {}
     for raw_day, is_open in days:
         parsed = date.fromisoformat(raw_day)
+        if parsed.isoformat() != raw_day:
+            raise ValueError(f"calendar date must use canonical YYYY-MM-DD format: {raw_day}")
+        if not isinstance(is_open, bool):
+            raise ValueError(f"is_trading_day must be bool for {raw_day}")
         if parsed < start or parsed > end:
             raise ValueError(f"calendar date outside declared range: {raw_day}")
         if raw_day in normalized:
             raise ValueError(f"duplicate calendar date: {raw_day}")
-        normalized[raw_day] = int(bool(is_open))
+        normalized[raw_day] = int(is_open)
 
     expected_count = (end - start).days + 1
     if len(normalized) != expected_count:
@@ -145,6 +155,24 @@ def import_official_calendar(
 
     conn.execute("BEGIN")
     try:
+        if status == "VERIFIED":
+            overlapping = conn.execute(
+                """SELECT version_name,valid_from,valid_to
+                   FROM exchange_calendar_versions
+                   WHERE exchange=? AND status='VERIFIED'
+                     AND NOT (valid_to < ? OR valid_from > ?)""",
+                (exchange, valid_from, valid_to),
+            ).fetchall()
+            # Replacing only part of an existing verified range would supersede
+            # dates that the new version does not cover. Require a merged,
+            # complete replacement range instead of silently creating a gap.
+            for old_name, old_from, old_to in overlapping:
+                if valid_from > str(old_from) or valid_to < str(old_to):
+                    raise ValueError(
+                        "verified calendar replacement must fully cover the existing "
+                        f"verified version {old_name} ({old_from}..{old_to}); "
+                        "import a merged complete range"
+                    )
         conn.execute(
             """INSERT INTO exchange_calendar_versions
             (version_id,exchange,version_name,valid_from,valid_to,source_url,
