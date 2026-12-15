@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import uuid
 from dataclasses import asdict, dataclass
@@ -74,7 +75,25 @@ def initialize_quote_audit_schema(conn: sqlite3.Connection) -> None:
 
 
 def _canonical_row(record: QuoteIngestionRecord) -> str:
-    return json.dumps(asdict(record), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return json.dumps(
+        asdict(record), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+
+
+def _validate_record(record: QuoteIngestionRecord) -> None:
+    if not record.code.strip() or not record.trade_date.strip():
+        raise ValueError("code and trade_date are required")
+    prices = (record.open, record.high, record.low, record.close)
+    if not all(math.isfinite(value) and value > 0 for value in prices):
+        raise ValueError("OHLC values must be positive and finite")
+    if record.high < max(record.open, record.low, record.close):
+        raise ValueError("high must be >= open, low, and close")
+    if record.low > min(record.open, record.high, record.close):
+        raise ValueError("low must be <= open, high, and close")
+    for name, value in (("volume", record.volume), ("amount", record.amount)):
+        if value is None or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be positive and finite for an effective ETF session")
 
 
 def save_quote_ingestion_batch(
@@ -100,8 +119,7 @@ def save_quote_ingestion_batch(
     seen: set[tuple[str, str]] = set()
 
     for record in records:
-        if not record.code or not record.trade_date:
-            raise ValueError("code and trade_date are required")
+        _validate_record(record)
         key = (record.code, record.trade_date)
         if key in seen:
             raise ValueError(f"duplicate code/trade_date in one ingestion batch: {key}")
@@ -128,7 +146,7 @@ def save_quote_ingestion_batch(
                 batch_id, SOURCE_ID, SOURCE_ENDPOINT, requested_start, requested_end,
                 fetched_at, len(rows), "UNVERIFIED",
                 "PENDING_CALENDAR",
-                "Rows passed ingestion normalization only; exchange-session calendar has not been verified.",
+                "Rows passed OHLCV ingestion validation only; exchange-session calendar has not been verified.",
             ),
         )
         conn.executemany(
