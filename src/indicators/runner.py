@@ -31,6 +31,7 @@ class FormalTechnicalConfig:
     volatility_ddof: int
     drawdown_period: int
     average_amount_period: int
+    amount_currency: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,14 +49,12 @@ def _sample_dates(dates: Sequence[date], count: int) -> tuple[str | None, str | 
     return dates[-count].isoformat(), dates[-1].isoformat()
 
 
-def calculate_etf_technical_batch(
-    data: TechnicalInput,
-) -> list[IndicatorObservation]:
-    """Calculate formal V3.2 technical factors for every valid ETF session.
+def calculate_etf_technical_batch(data: TechnicalInput) -> list[IndicatorObservation]:
+    """Calculate V3.2 technical factors for every valid ETF session.
 
-    The caller must pass already-audited, already-adjusted OHLC bars and one
-    source-record identifier for every session row. This runner does not fetch
-    data or infer dividend/share-change adjustments.
+    Inputs must already pass source/calendar validation and cash-dividend plus
+    share-change adjustment. All session rows, including invalid ones, remain
+    present so cross-gap volatility and MACD histogram-change rules are testable.
     """
     if data.run.instrument_type != "ETF":
         raise ValueError("this runner accepts ETF inputs only")
@@ -63,6 +62,12 @@ def calculate_etf_technical_batch(
         raise ValueError("ETF technical indicators require the V3.2 adjusted-price input basis")
     if not data.bars:
         raise ValueError("bars are required")
+    if data.run.as_of_date != data.bars[-1].session.isoformat():
+        raise ValueError("run as_of_date must equal the final supplied exchange-session date")
+    cfg = data.config
+    for name, periods in (("return_periods", cfg.return_periods), ("ma_periods", cfg.ma_periods)):
+        if len(periods) != len(set(periods)) or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in periods):
+            raise ValueError(f"{name} must contain unique positive integers")
     quality = validate_ohlcv_sessions(data.bars, "ETF")
     for bar in data.bars:
         if not data.source_refs.get(bar.session):
@@ -74,7 +79,6 @@ def calculate_etf_technical_batch(
     closes = [float(bar.close) for bar in valid_bars if bar.close is not None]
     amounts = [float(bar.amount) for bar in valid_bars if bar.amount is not None]
     valid_dates = [bar.session for bar in valid_bars]
-    cfg = data.config
 
     # Full-series replay preserves EMA/MACD initialization and warmup across runs.
     macd_out = macd(
@@ -89,7 +93,6 @@ def calculate_etf_technical_batch(
         source_ref = data.source_refs[bar.session]
         prefix_prices = closes[:valid_position + 1]
         prefix_dates = valid_dates[:valid_position + 1]
-        params_base: dict[str, object] = {}
 
         for period in cfg.return_periods:
             result = return_n(prefix_prices, period)
@@ -107,10 +110,10 @@ def calculate_etf_technical_batch(
             ))
         for key in ("ema_fast", "ema_slow", "dif", "dea", "hist", "delta_hist"):
             result = macd_out[key][valid_position]
-            if key == "delta_hist":
-                # V3.2 delta is only allowed when the immediately prior exchange session was valid.
-                if previous_valid_index is None or source_index != previous_valid_index + 1:
-                    result = Result(None, "INSUFFICIENT", "previous exchange session has no valid MACD histogram")
+            if key == "delta_hist" and (
+                previous_valid_index is None or source_index != previous_valid_index + 1
+            ):
+                result = Result(None, "INSUFFICIENT", "previous exchange session has no valid MACD histogram")
             observations.append(IndicatorObservation(
                 trade_date, f"macd_{key}", result,
                 {
@@ -121,8 +124,7 @@ def calculate_etf_technical_batch(
                     "warmup_period": cfg.macd.warmup_period,
                 },
                 data.input_price_basis, source_ref,
-                valid_dates[0].isoformat(), trade_date,
-                "price",
+                valid_dates[0].isoformat(), trade_date, "price",
             ))
 
         prefix_bars = data.bars[:source_index + 1]
@@ -130,11 +132,14 @@ def calculate_etf_technical_batch(
             prefix_bars, cfg.volatility_period,
             cfg.annualization_factor, cfg.volatility_ddof,
         )
-        vol_dates: list[date] = []
+        vol_pair_starts: list[date] = []
         for j in range(1, len(prefix_bars)):
             if quality[j].valid and quality[j - 1].valid:
-                vol_dates.append(prefix_bars[j].session)
-        vol_start = vol_dates[-cfg.volatility_period - 1].isoformat() if len(vol_dates) >= cfg.volatility_period else None
+                vol_pair_starts.append(prefix_bars[j - 1].session)
+        vol_start = (
+            vol_pair_starts[-cfg.volatility_period].isoformat()
+            if len(vol_pair_starts) >= cfg.volatility_period else None
+        )
         observations.append(IndicatorObservation(
             trade_date, f"volatility_{cfg.volatility_period}d", vol_result,
             {"period": cfg.volatility_period, "annualization_factor": cfg.annualization_factor, "ddof": cfg.volatility_ddof},
@@ -154,7 +159,7 @@ def calculate_etf_technical_batch(
         observations.append(IndicatorObservation(
             trade_date, f"average_amount_{cfg.average_amount_period}d", amount_result,
             {"period": cfg.average_amount_period}, "raw-turnover",
-            source_ref, amount_start, amount_end, "CNY",
+            source_ref, amount_start, amount_end, cfg.amount_currency,
         ))
         previous_valid_index = source_index
 
