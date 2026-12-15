@@ -7,10 +7,15 @@ from math import isfinite
 from typing import Literal, Mapping, Sequence
 
 from .core import (
-    DividendEvent, OHLCBar, Result, ShareChangeEvent, bollinger,
-    dividend_adjusted_prices, dividend_yield_12m, rsi,
+    DividendEvent, OHLCBar, Result, ShareChangeEvent, atr, average_amount,
+    bollinger, dividend_adjusted_prices, dividend_yield_12m, kdj, macd, rsi,
+    volatility,
 )
 from .quality import validate_ohlcv_sessions
+
+
+def _quality(bars: Sequence[OHLCBar]):
+    return validate_ohlcv_sessions(bars, "ETF")
 
 
 def rsi_exchange_sessions(
@@ -18,8 +23,7 @@ def rsi_exchange_sessions(
     smoothing_method: Literal["SMA", "EMA", "WILDER"],
     initialization_method: str,
 ) -> list[Result]:
-    """RSI adapter that explicitly breaks change samples across invalid exchange sessions."""
-    quality = validate_ohlcv_sessions(bars, "ETF")
+    quality = _quality(bars)
     closes: list[float | None] = [
         float(bar.close) if item.valid and bar.close is not None else None
         for bar, item in zip(bars, quality)
@@ -28,14 +32,74 @@ def rsi_exchange_sessions(
     return rsi(closes, rsi_period, smoothing_method, initialization_method, consecutive)
 
 
+def macd_exchange_sessions(
+    bars: Sequence[OHLCBar], fast_period: int, slow_period: int,
+    signal_period: int, hist_multiplier: float, warmup_period: int,
+) -> dict[str, list[Result]]:
+    """Preserve MACD recursion across gaps but never calculate histogram delta across a gap."""
+    quality = _quality(bars)
+    valid_indices = [i for i, item in enumerate(quality) if item.valid]
+    closes = [float(bars[i].close) for i in valid_indices if bars[i].close is not None]
+    compact = macd(closes, fast_period, slow_period, signal_period, hist_multiplier, warmup_period)
+    result: dict[str, list[Result]] = {key: [] for key in compact}
+    keys = tuple(compact)
+    compact_position = 0
+    for i, item in enumerate(quality):
+        if not item.valid:
+            for key in keys:
+                result[key].append(Result(None, "INSUFFICIENT", "invalid exchange session"))
+            continue
+        for key in keys:
+            value = compact[key][compact_position]
+            if key == "delta_hist" and (i == 0 or not quality[i - 1].valid):
+                value = Result(None, "INSUFFICIENT", "previous exchange session has no valid histogram")
+            result[key].append(value)
+        compact_position += 1
+    return result
+
+
+def kdj_exchange_sessions(
+    bars: Sequence[OHLCBar], rsv_period: int, k_smoothing: int,
+    d_smoothing: int, initial_k: float, initial_d: float,
+) -> dict[str, list[Result]]:
+    _quality(bars)
+    return kdj(bars, rsv_period, k_smoothing, d_smoothing, initial_k, initial_d)
+
+
+def atr_exchange_sessions(
+    bars: Sequence[OHLCBar], atr_period: int,
+    smoothing_method: Literal["SMA", "EMA", "WILDER"],
+    initialization_method: str,
+    first_tr_policy: Literal["HIGH_LOW_RANGE", "INVALID"],
+    warmup_period: int,
+) -> list[Result]:
+    _quality(bars)
+    return atr(bars, atr_period, smoothing_method, initialization_method, first_tr_policy, warmup_period)
+
+
+def volatility_exchange_sessions(
+    bars: Sequence[OHLCBar], n: int, annualization_factor: float, ddof: int,
+) -> Result:
+    _quality(bars)
+    return volatility(bars, n, annualization_factor, ddof)
+
+
+def average_amount_exchange_sessions(bars: Sequence[OHLCBar], n: int) -> Result:
+    quality = _quality(bars)
+    amounts = [
+        float(bar.amount) for bar, item in zip(bars, quality)
+        if item.valid and bar.amount is not None
+    ]
+    return average_amount(amounts, n)
+
+
 def bollinger_exchange_sessions(
     bars: Sequence[OHLCBar], period: int,
     ma_method: Literal["SMA", "EMA"], band_multiplier: float, std_ddof: int,
 ) -> dict[str, Result]:
-    """BOLL requires the latest N exchange-session rows all to be valid."""
     if isinstance(period, bool) or not isinstance(period, int) or period <= 0:
         raise ValueError("period must be a positive integer")
-    quality = validate_ohlcv_sessions(bars, "ETF")
+    quality = _quality(bars)
     if len(bars) < period or not all(item.valid for item in quality[-period:]):
         missing = Result(None, "INSUFFICIENT", "last N exchange sessions are not all valid", min(len(bars), period))
         return {"mid": missing, "std": missing, "upper": missing, "lower": missing}
@@ -49,7 +113,6 @@ def dividend_adjusted_prices_verified(
     *, dividend_history_complete: bool, share_change_history_complete: bool,
     cash_share_basis_by_ex_date: Mapping[date, str],
 ) -> list[OHLCBar]:
-    """Block unless event histories, same-day ordering, and the P_prev/D share basis are verified."""
     if not dividend_history_complete:
         raise ValueError("dividend event history is incomplete; adjustment blocked")
     if not share_change_history_complete:
@@ -64,6 +127,7 @@ def dividend_adjusted_prices_verified(
         expected_basis = cash_share_basis_by_ex_date.get(event.ex_date)
         if expected_basis is None or event.share_basis != expected_basis:
             raise ValueError("cash dividend amount is not verified on the immediately preceding close share basis")
+    _quality(bars)
     return dividend_adjusted_prices(bars, dividends, share_changes, as_of)
 
 
@@ -72,7 +136,6 @@ def dividend_yield_12m_current_share_basis(
     current_price: float, as_of: date, *, dividend_history_complete: bool,
     share_change_history_complete: bool,
 ) -> Result:
-    """Adjust each in-window distribution to the current share-unit basis before summing."""
     if not dividend_history_complete or not share_change_history_complete:
         return Result(None, "BLOCKED", "dividend/share-change history is not verified complete")
     month_index = as_of.year * 12 + as_of.month - 1 - 12
