@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -70,26 +71,30 @@ def load_formal_technical_config(path: Path = CONFIG_PATH) -> FormalTechnicalCon
         float(macd_raw["hist_multiplier"]),
         _positive_int(macd_raw["warmup_period"], "macd.warmup_period"),
     )
+    if not math.isfinite(macd_config.hist_multiplier) or macd_config.hist_multiplier <= 0:
+        raise ValueError("macd.hist_multiplier must be positive and finite")
     if macd_config.fast_period >= macd_config.slow_period:
         raise ValueError("MACD fast_period must be less than slow_period")
     if macd_config.warmup_period < macd_config.slow_period + macd_config.signal_period - 1:
         raise ValueError("MACD warmup_period is below the V3.2 initialization minimum")
     annualization = float(vol_raw["annualization_factor"])
-    if annualization <= 0:
-        raise ValueError("volatility.annualization_factor must be positive")
+    if not math.isfinite(annualization) or annualization <= 0:
+        raise ValueError("volatility.annualization_factor must be positive and finite")
     ddof = vol_raw["ddof"]
-    if isinstance(ddof, bool) or not isinstance(ddof, int):
-        raise ValueError("volatility.ddof must be an integer")
-    if not amount_raw["currency"]:
+    vol_period = _positive_int(vol_raw["period"], "volatility.period")
+    if isinstance(ddof, bool) or not isinstance(ddof, int) or not 0 <= ddof < vol_period:
+        raise ValueError("volatility.ddof must be an integer satisfying 0 <= ddof < period")
+    currency = amount_raw["currency"]
+    if not isinstance(currency, str) or not currency.strip():
         raise ValueError("average_amount.currency is required")
     return FormalTechnicalConfig(
         return_periods=return_periods,
         ma_periods=ma_periods,
         macd=macd_config,
-        volatility_period=_positive_int(vol_raw["period"], "volatility.period"),
+        volatility_period=vol_period,
         annualization_factor=annualization,
         volatility_ddof=ddof,
         drawdown_period=_positive_int(section["drawdown_period"], "drawdown_period"),
         average_amount_period=_positive_int(amount_raw["period"], "average_amount.period"),
-        amount_currency=str(amount_raw["currency"]),
+        amount_currency=currency,
     )
