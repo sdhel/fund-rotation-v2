@@ -5,6 +5,7 @@ on:
     paths:
       - "src/indicators/**"
       - "tests/test_indicators_v32.py"
+      - "tests/test_indicators_audit.py"
       - ".github/workflows/indicator-v32-tests.yml"
   workflow_dispatch:
 jobs:
@@ -18,4 +19,4 @@ jobs:
       - name: Compile indicator package
         run: python -m compileall -q src/indicators
       - name: Run V3.2 unit tests
-        run: python -m unittest discover -s tests -p "test_indicators_v32.py" -v
+        run: python -m unittest discover -s tests -p "test_indicators_*.py" -v
