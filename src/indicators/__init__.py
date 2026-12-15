@@ -22,6 +22,7 @@ from .repository import (
 from .runner import (
     FormalTechnicalConfig, MACDConfig, TechnicalInput, calculate_etf_technical_batch,
 )
+from .schema import initialize_v32_schema
 from .specialized import (
     atr_exchange_sessions, average_amount_exchange_sessions,
     bollinger_exchange_sessions, dividend_adjusted_prices_verified,
@@ -40,8 +41,8 @@ __all__ = [
     "dividend_continuity", "dividend_continuity_verified", "dividend_cv",
     "dividend_cv_from_verified_events", "dividend_yield_12m",
     "dividend_yield_12m_current_share_basis", "ema_n", "ema_series",
-    "initialize_indicator_schema", "initialize_quality_schema", "kdj",
-    "kdj_exchange_sessions", "load_formal_technical_config", "macd",
+    "initialize_indicator_schema", "initialize_quality_schema", "initialize_v32_schema",
+    "kdj", "kdj_exchange_sessions", "load_formal_technical_config", "macd",
     "macd_exchange_sessions", "ma_n", "max_drawdown", "mean_n", "return_n",
     "rsi", "rsi_exchange_sessions", "save_adjustment_event_batch",
     "save_indicator_batch", "save_input_quality_batch", "stdev",
