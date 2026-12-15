@@ -5,6 +5,10 @@ on:
     paths:
       - "src/indicators/**"
       - "src/quote_audit.py"
+      - "src/trading_calendar/**"
+      - "src/seed_etfs.py"
+      - "config/etf_exchanges.json"
+      - "tests/test_trading_calendar.py"
       - "src/fetch_quotes.py"
       - "src/init_db.py"
       - "tests/test_indicators_*.py"
@@ -23,5 +27,7 @@ jobs:
         run: python -m compileall -q src/indicators src/quote_audit.py src/fetch_quotes.py src/init_db.py
       - name: Run V3.2 indicator unit tests
         run: python -m unittest discover -s tests -p "test_indicators_*.py" -v
+      - name: Run official trading calendar tests
+        run: python -m unittest discover -s tests -p "test_trading_calendar.py" -v
       - name: Run quote provenance audit tests
         run: python -m unittest discover -s tests -p "test_quote_audit.py" -v
