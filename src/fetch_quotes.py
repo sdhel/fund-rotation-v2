@@ -9,11 +9,11 @@ import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from .acquisition import is_rate_limit_error, validate_date_range, validate_sleep
 from .db import connect
+from .quote_audit import QuoteIngestionRecord, save_quote_ingestion_batch
 
 QuoteRecord: TypeAlias = tuple[
     str, str, float, float, float, float, float | None, float | None
 ]
-
 
 
 _TX_COLUMN_MAP = {
@@ -117,37 +117,24 @@ def fetch_one(code: str, start_date: str, end_date: str) -> list[QuoteRecord]:
     return records
 
 
-def save_quotes(records: Sequence[QuoteRecord]) -> int:
-    """批量写入数据库，重复日期自动更新。"""
+def save_quotes(
+    records: Sequence[QuoteRecord],
+    requested_start: str | None = None,
+    requested_end: str | None = None,
+) -> int:
+    """批量保存行情及来源审计；两者在同一事务中提交。"""
     if not records:
         return 0
 
+    start = requested_start or min(record[1] for record in records)
+    end = requested_end or max(record[1] for record in records)
+    audit_records = [QuoteIngestionRecord(*record) for record in records]
     conn = connect()
-
     try:
-        _ = conn.executemany(
-            """
-            INSERT INTO daily_quotes (
-                code, trade_date, open, high, low,
-                close, volume, amount
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(code, trade_date) DO UPDATE SET
-                open = excluded.open,
-                high = excluded.high,
-                low = excluded.low,
-                close = excluded.close,
-                volume = excluded.volume,
-                amount = excluded.amount
-            """, records)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+        _, count = save_quote_ingestion_batch(conn, audit_records, start, end)
+        return count
     finally:
         conn.close()
-
-    return len(records)
 
 
 def main() -> None:
@@ -211,13 +198,14 @@ def main() -> None:
                 )
                 continue
 
-            count: int = save_quotes(records)
+            count: int = save_quotes(records, start, end)
             total += count
             success += 1
             print(
                 f"[成功] {code}：写入/更新 {count} 条，"
                 f"返回日期 {min(returned_dates)} 至 {max(returned_dates)}"
             )
+            print("[审计] 已记录腾讯/AKShare来源及逐行指纹；交易所日历状态仍为待核验。")
 
         except Exception as exc:
             failed += 1
