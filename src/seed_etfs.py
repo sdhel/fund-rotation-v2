@@ -15,6 +15,7 @@ class Etf(TypedDict):
     code: str
     category: str
     status: str
+    exchange: str
 
 
 def load_etfs() -> list[Etf]:
@@ -24,6 +25,12 @@ def load_etfs() -> list[Etf]:
 
     with CONFIG_PATH.open("r", encoding="utf-8") as f:
         config = cast(dict[str, list[EtfConfig]], json.load(f))
+
+    exchange_path = ROOT / "config" / "etf_exchanges.json"
+    if not exchange_path.exists():
+        raise FileNotFoundError(f"ETF交易所映射文件不存在：{exchange_path}")
+    with exchange_path.open("r", encoding="utf-8") as exchange_file:
+        exchanges = cast(dict[str, str], json.load(exchange_file))
 
     etfs: list[Etf] = []
 
@@ -41,10 +48,14 @@ def load_etfs() -> list[Etf]:
             if not status:
                 raise ValueError(f"{code} 缺少 status")
 
+            exchange = exchanges.get(code)
+            if exchange not in ("SSE", "SZSE"):
+                raise ValueError(f"{code} 缺少有效交易所映射")
             etfs.append({
                 "code": code,
                 "category": category,
                 "status": status,
+                "exchange": exchange,
             })
 
     codes = [item["code"] for item in etfs]
@@ -66,17 +77,19 @@ def main():
             _ = conn.execute(
                 """
                 INSERT INTO etf_master
-                    (code, category, status)
-                VALUES (?, ?, ?)
+                    (code, category, status, exchange)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT(code) DO UPDATE SET
                     category = excluded.category,
                     status = excluded.status,
+                    exchange = excluded.exchange,
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 (
                     etf["code"],
                     etf["category"],
                     etf["status"],
+                    etf["exchange"],
                 ),
             )
 
@@ -89,7 +102,7 @@ def main():
     print("数据库写入成功！")
 
     for etf in etfs:
-        print(f"{etf['code']} | {etf['category']} | {etf['status']}")
+        print(f"{etf['code']} | {etf['category']} | {etf['exchange']} | {etf['status']}")
 
 
 if __name__ == "__main__":
