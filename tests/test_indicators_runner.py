@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
+from src.indicators.config_loader import load_formal_technical_config
 from src.indicators.core import OHLCBar
 from src.indicators.repository import IndicatorRun
 from src.indicators.runner import (
@@ -11,6 +12,16 @@ from src.indicators.runner import (
 
 
 class RunnerTests(unittest.TestCase):
+    def test_formal_config_matches_v32_current_call_parameters(self) -> None:
+        config = load_formal_technical_config()
+        self.assertEqual(config.return_periods, (20, 60))
+        self.assertEqual(config.ma_periods, (20, 60, 120))
+        self.assertEqual((config.macd.fast_period, config.macd.slow_period, config.macd.signal_period), (12, 26, 9))
+        self.assertEqual(config.macd.warmup_period, 130)
+        self.assertEqual((config.volatility_period, config.annualization_factor, config.volatility_ddof), (20, 252.0, 0))
+        self.assertEqual(config.drawdown_period, 60)
+        self.assertEqual(config.average_amount_period, 20)
+
     def test_batch_runner_preserves_gap_and_parameter_audit(self) -> None:
         bars: list[OHLCBar] = []
         refs: dict[date, str] = {}
