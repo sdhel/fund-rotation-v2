@@ -7,6 +7,10 @@ from .core import (
     dividend_continuity, dividend_cv, dividend_yield_12m, ema_n, ema_series,
     kdj, macd, ma_n, max_drawdown, mean_n, return_n, rsi, stdev, volatility,
 )
+from .dividends import (
+    AnnualDividendTotals, annual_dividend_totals_current_share_basis,
+    dividend_continuity_verified, dividend_cv_from_verified_events,
+)
 from .quality import BarQuality, validate_ohlcv_sessions
 from .repository import (
     FORMULA_VERSION, IndicatorObservation, IndicatorRun,
@@ -23,13 +27,15 @@ from .specialized import (
 )
 
 __all__ = [
-    "AdjustmentAuditRecord", "BarQuality", "DividendEvent", "FormalTechnicalConfig",
-    "IndicatorObservation", "IndicatorRun", "MACDConfig", "OHLCBar", "Result",
-    "ShareChangeEvent", "TechnicalInput", "FORMULA_VERSION", "average_amount",
+    "AdjustmentAuditRecord", "AnnualDividendTotals", "BarQuality", "DividendEvent",
+    "FormalTechnicalConfig", "IndicatorObservation", "IndicatorRun", "MACDConfig",
+    "OHLCBar", "Result", "ShareChangeEvent", "TechnicalInput", "FORMULA_VERSION",
+    "annual_dividend_totals_current_share_basis", "average_amount",
     "average_amount_exchange_sessions", "atr", "atr_exchange_sessions", "bias",
     "bollinger", "bollinger_exchange_sessions", "calculate_etf_technical_batch",
     "dividend_adjusted_prices", "dividend_adjusted_prices_verified",
-    "dividend_continuity", "dividend_cv", "dividend_yield_12m",
+    "dividend_continuity", "dividend_continuity_verified", "dividend_cv",
+    "dividend_cv_from_verified_events", "dividend_yield_12m",
     "dividend_yield_12m_current_share_basis", "ema_n", "ema_series",
     "initialize_indicator_schema", "kdj", "kdj_exchange_sessions",
     "load_formal_technical_config", "macd", "macd_exchange_sessions", "ma_n",
