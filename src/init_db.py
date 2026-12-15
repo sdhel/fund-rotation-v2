@@ -1,6 +1,7 @@
 """初始化基金轮动 V2.0 数据库表结构与索引。"""
 
 from .db import connect
+from .quote_audit import initialize_quote_audit_schema
 
 SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS etf_master (
@@ -121,6 +122,7 @@ def initialize_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_distributions_dedup
             ON distributions (code, ex_date, record_date, cash_per_unit)
         """)
+        initialize_quote_audit_schema(conn)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -132,7 +134,7 @@ def initialize_db() -> None:
 def main() -> None:
     """命令行入口。"""
     initialize_db()
-    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含 daily_nav）。")
+    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含行情来源审计表）。")
 
 
 if __name__ == "__main__":
