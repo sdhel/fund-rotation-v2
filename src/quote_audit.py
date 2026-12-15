@@ -112,6 +112,7 @@ def save_quote_ingestion_batch(
     if not records:
         return "", 0
 
+    initialize_quote_audit_schema(conn)
     batch_id = str(uuid.uuid4())
     fetched_at = datetime.now(timezone.utc).isoformat()
     rows: list[tuple[object, ...]] = []
