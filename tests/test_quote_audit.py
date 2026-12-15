@@ -1,4 +1,4 @@
-"""Tests for quote provenance and pending-calendar audit behavior."""
+"""Tests for quote provenance and ingestion outcome auditing."""
 from __future__ import annotations
 
 import json
@@ -7,6 +7,7 @@ import unittest
 
 from src.quote_audit import (
     QuoteIngestionRecord,
+    QuoteIngestionRejection,
     initialize_quote_audit_schema,
     save_quote_ingestion_batch,
 )
@@ -53,11 +54,14 @@ class QuoteAuditTests(unittest.TestCase):
         self.assertEqual(audit[2], "PENDING_CALENDAR")
         self.assertEqual(audit[3], "EXCHANGE_CALENDAR_NOT_VERIFIED")
         batch = self.conn.execute(
-            "SELECT source_id, calendar_version, quality_status FROM quote_ingestion_batches WHERE batch_id=?",
+            """SELECT source_id, calendar_version, quality_status,
+                      ingestion_status, raw_row_count, rejected_record_count
+               FROM quote_ingestion_batches WHERE batch_id=?""",
             (batch_id,),
         ).fetchone()
         self.assertEqual(batch, (
-            "akshare.stock_zh_a_hist_tx", "UNVERIFIED", "PENDING_CALENDAR"
+            "akshare.stock_zh_a_hist_tx", "UNVERIFIED", "PENDING_CALENDAR",
+            "SUCCESS", 1, 0,
         ))
 
     def test_duplicate_key_in_one_batch_is_rejected_without_partial_write(self) -> None:
@@ -90,11 +94,91 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "ZERO_TRADE_VOLUME"))
 
-    def test_empty_batch_is_noop(self) -> None:
-        self.assertEqual(
-            save_quote_ingestion_batch(self.conn, [], "20261214", "20261214"),
-            ("", 0),
+    def test_empty_request_creates_auditable_batch(self) -> None:
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [], "20261214", "20261214",
+            raw_row_count=0, ingestion_status="EMPTY",
+            note="Source returned an empty DataFrame.",
         )
+        self.assertTrue(batch_id)
+        self.assertEqual(count, 0)
+        batch = self.conn.execute(
+            """SELECT ingestion_status, persisted_record_count, raw_row_count, note
+               FROM quote_ingestion_batches WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(batch, (
+            "EMPTY", 0, 0, "Source returned an empty DataFrame."
+        ))
+
+    def test_failed_request_is_audited_with_error_details(self) -> None:
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [], "20261214", "20261214",
+            ingestion_status="FAILED",
+            error_type="TimeoutError",
+            error_message="request timed out",
+        )
+        self.assertEqual(count, 0)
+        batch = self.conn.execute(
+            """SELECT ingestion_status, error_type, error_message
+               FROM quote_ingestion_batches WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(batch, ("FAILED", "TimeoutError", "request timed out"))
+
+    def test_rejected_source_rows_are_preserved_with_reason(self) -> None:
+        rejection = QuoteIngestionRejection(
+            3,
+            '{"日期":null,"开盘":1.0}',
+            "MISSING_TRADE_DATE",
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [], "20261214", "20261214",
+            rejections=[rejection], raw_row_count=1,
+        )
+        self.assertEqual(count, 0)
+        row = self.conn.execute(
+            """SELECT source_row_index, source_row_json, rejection_reason
+               FROM quote_ingestion_rejections WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(row, (3, '{"日期":null,"开盘":1.0}', "MISSING_TRADE_DATE"))
+        status = self.conn.execute(
+            "SELECT ingestion_status FROM quote_ingestion_batches WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(status, ("PARTIAL",))
+
+    def test_legacy_batch_schema_gets_additive_migration(self) -> None:
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute(
+            """CREATE TABLE quote_ingestion_batches (
+                batch_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
+                source_endpoint TEXT NOT NULL, requested_start TEXT NOT NULL,
+                requested_end TEXT NOT NULL, fetched_at TEXT NOT NULL,
+                persisted_record_count INTEGER NOT NULL,
+                calendar_version TEXT NOT NULL, quality_status TEXT NOT NULL,
+                note TEXT NOT NULL
+            )"""
+        )
+        legacy.execute(
+            """CREATE TABLE daily_quotes (
+                code TEXT NOT NULL, trade_date TEXT NOT NULL,
+                open REAL, high REAL, low REAL, close REAL, volume REAL, amount REAL,
+                PRIMARY KEY (code, trade_date)
+            )"""
+        )
+        initialize_quote_audit_schema(legacy)
+        columns = {
+            row[1] for row in legacy.execute(
+                "PRAGMA table_info(quote_ingestion_batches)"
+            ).fetchall()
+        }
+        self.assertTrue({
+            "ingestion_status", "raw_row_count", "rejected_record_count",
+            "error_type", "error_message",
+        }.issubset(columns))
+        legacy.close()
 
 
 if __name__ == "__main__":
