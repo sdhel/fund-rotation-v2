@@ -95,8 +95,13 @@ def _json_safe(value: object) -> object:
     return str(value)
 
 
-def _source_row_json(row: pd.Series) -> str:
-    payload = {str(key): _json_safe(value) for key, value in row.to_dict().items()}
+def _source_row_json(code: str, row: pd.Series) -> str:
+    payload = {
+        "code": code,
+        "source_row": {
+            str(key): _json_safe(value) for key, value in row.to_dict().items()
+        },
+    }
     return json.dumps(
         payload, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"), allow_nan=False,
@@ -121,7 +126,7 @@ def parse_tencent_frame(
     rejections: list[QuoteIngestionRejection] = []
 
     for row_index, (_, row) in enumerate(df.iterrows()):
-        row_json = _source_row_json(row)
+        row_json = _source_row_json(code, row)
         raw_date = row["日期"]
         if raw_date is None or bool(pd.isna(raw_date)):
             rejections.append(QuoteIngestionRejection(
