@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile indicator and quote audit packages
-        run: python -m compileall -q src/indicators src/quote_audit.py src/fetch_quotes.py src/init_db.py
+        run: python -m compileall -q src/indicators src/trading_calendar src/quote_audit.py src/fetch_quotes.py src/init_db.py src/seed_etfs.py
       - name: Run V3.2 indicator unit tests
         run: python -m unittest discover -s tests -p "test_indicators_*.py" -v
       - name: Run official trading calendar tests
