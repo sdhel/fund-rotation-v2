@@ -65,6 +65,8 @@ def _finite(value: float, name: str) -> None:
 
 
 def _prices(values: Sequence[float], name: str = "prices") -> list[float]:
+    if any(isinstance(x, bool) for x in values):
+        raise ValueError(f"{name} must not contain boolean values")
     out = [float(x) for x in values]
     for x in out:
         _finite(x, name)
@@ -77,6 +79,8 @@ def mean_n(values: Sequence[float], n: int) -> Result:
     _positive_int(n, "n")
     if len(values) < n:
         return Result(None, "INSUFFICIENT", "need n complete observations", len(values))
+    if any(isinstance(x, bool) for x in values[-n:]):
+        return Result(None, "INVALID_INPUT", "boolean sample values are not allowed", n)
     sample = [float(x) for x in values[-n:]]
     if not all(isfinite(x) for x in sample):
         return Result(None, "INVALID_INPUT", "non-finite sample", len(sample))
@@ -89,6 +93,8 @@ def stdev(values: Sequence[float], n: int, ddof: int) -> Result:
         raise ValueError("ddof must be an integer satisfying 0 <= ddof < n")
     if len(values) < n:
         return Result(None, "INSUFFICIENT", "need n complete observations", len(values))
+    if any(isinstance(x, bool) for x in values[-n:]):
+        return Result(None, "INVALID_INPUT", "boolean sample values are not allowed", n)
     xs = [float(x) for x in values[-n:]]
     if not all(isfinite(x) for x in xs):
         return Result(None, "INVALID_INPUT", "non-finite sample", len(xs))
