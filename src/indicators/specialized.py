@@ -11,10 +11,10 @@ from .core import (
     bollinger, dividend_adjusted_prices, dividend_yield_12m, kdj, macd, rsi,
     volatility,
 )
-from .quality import validate_ohlcv_sessions
+from .quality import BarQuality, validate_ohlcv_sessions
 
 
-def _quality(bars: Sequence[OHLCBar]):
+def _quality(bars: Sequence[OHLCBar]) -> list[BarQuality]:
     return validate_ohlcv_sessions(bars, "ETF")
 
 
