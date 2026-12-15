@@ -1,0 +1,37 @@
+{
+  "formula_version": "FR-V2-INDICATORS-001-V3.2",
+  "effective_from": "2026-12-15",
+  "etf_technical": {
+    "return_periods": [20, 60],
+    "ma_periods": [20, 60, 120],
+    "macd": {
+      "fast_period": 12,
+      "slow_period": 26,
+      "signal_period": 9,
+      "hist_multiplier": 2.0,
+      "warmup_period": 130
+    },
+    "volatility": {
+      "period": 20,
+      "annualization_factor": 252,
+      "ddof": 0
+    },
+    "drawdown_period": 60,
+    "average_amount": {
+      "period": 20,
+      "currency": "CNY"
+    }
+  },
+  "auxiliary_indicators": {
+    "kdj": "parameters_required_from_caller",
+    "rsi": "parameters_required_from_caller",
+    "bias": "parameters_required_from_caller",
+    "bollinger": "parameters_required_from_caller",
+    "atr": "parameters_required_from_caller"
+  },
+  "notes": [
+    "This file records current formal V2.0 scoring call parameters only.",
+    "Auxiliary indicator parameters are intentionally not invented.",
+    "Changing this file requires a new configuration version and audit batch."
+  ]
+}
