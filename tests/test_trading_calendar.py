@@ -1,0 +1,146 @@
+"""Tests for versioned official SSE/SZSE trading-calendar validation."""
+from __future__ import annotations
+
+import sqlite3
+import unittest
+
+from src.quote_audit import QuoteIngestionRecord, save_quote_ingestion_batch
+from src.trading_calendar.calendar import (
+    import_official_calendar,
+    initialize_trading_calendar_schema,
+    validate_and_update_quote_audit,
+    validate_quote_calendar,
+)
+
+
+class TradingCalendarTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.execute(
+            """CREATE TABLE etf_master (
+                code TEXT PRIMARY KEY, name TEXT, category TEXT, status TEXT,
+                exchange TEXT
+            )"""
+        )
+        self.conn.execute(
+            """CREATE TABLE daily_quotes (
+                code TEXT NOT NULL, trade_date TEXT NOT NULL,
+                open REAL, high REAL, low REAL, close REAL,
+                volume REAL, amount REAL,
+                PRIMARY KEY (code, trade_date)
+            )"""
+        )
+        self.conn.execute(
+            "INSERT INTO etf_master(code,category,status,exchange) VALUES(?,?,?,?)",
+            ("510720", "fixed_income", "watch", "SSE"),
+        )
+        initialize_trading_calendar_schema(self.conn)
+
+    def tearDown(self) -> None:
+        self.conn.close()
+
+    def _days(self) -> list[tuple[str, bool]]:
+        return [
+            ("2026-12-11", True),
+            ("2026-12-12", False),
+            ("2026-12-13", False),
+            ("2026-12-14", True),
+        ]
+
+    def _import(self, version: str = "SSE-2026-v1", digest: str = "a" * 64) -> str:
+        return import_official_calendar(
+            self.conn,
+            exchange="SSE",
+            version_name=version,
+            valid_from="2026-12-11",
+            valid_to="2026-12-14",
+            source_url="https://www.sse.com.cn/services/tradingservice/tradingcalendar/",
+            source_document_name="SSE_2026_notice.pdf",
+            source_document_sha256=digest,
+            days=self._days(),
+            verified_by="test-reviewer",
+            verification_note="Compared each date with the official exchange notice.",
+        )
+
+    def test_unknown_calendar_keeps_quote_pending(self) -> None:
+        result = validate_quote_calendar(self.conn, "510720", "2026-12-14")
+        self.assertEqual(result.status, "PENDING_CALENDAR")
+        self.assertEqual(result.reason, "OFFICIAL_CALENDAR_NOT_AVAILABLE")
+
+    def test_rejects_non_official_source_domain(self) -> None:
+        with self.assertRaises(ValueError):
+            import_official_calendar(
+                self.conn,
+                exchange="SSE",
+                version_name="bad-source",
+                valid_from="2026-12-11",
+                valid_to="2026-12-14",
+                source_url="https://example.com/calendar",
+                source_document_name="notice.pdf",
+                source_document_sha256="b" * 64,
+                days=self._days(),
+                verified_by="reviewer",
+                verification_note="reviewed",
+            )
+
+    def test_requires_every_calendar_date_in_coverage(self) -> None:
+        with self.assertRaisesRegex(ValueError, "expected 4, got 2"):
+            import_official_calendar(
+                self.conn,
+                exchange="SSE",
+                version_name="incomplete",
+                valid_from="2026-12-11",
+                valid_to="2026-12-14",
+                source_url="https://www.sse.com.cn/",
+                source_document_name="notice.pdf",
+                source_document_sha256="c" * 64,
+                days=[("2026-12-11", True), ("2026-12-14", True)],
+                verified_by="reviewer",
+                verification_note="reviewed",
+            )
+
+    def test_trading_day_updates_all_audit_rows_and_batch(self) -> None:
+        quote = QuoteIngestionRecord(
+            "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 1000.0, 10000.0
+        )
+        batch_id, _ = save_quote_ingestion_batch(
+            self.conn, [quote], "20261214", "20261214"
+        )
+        self._import()
+        result = validate_and_update_quote_audit(self.conn, "510720", "2026-12-14")
+        self.assertEqual(result.status, "VALID")
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status,indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("VALID", None))
+        batch = self.conn.execute(
+            """SELECT calendar_version,quality_status
+               FROM quote_ingestion_batches WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(batch, ("SSE-2026-v1", "CALENDAR_VERIFIED"))
+
+    def test_non_trading_date_is_invalid(self) -> None:
+        self._import()
+        result = validate_quote_calendar(self.conn, "510720", "2026-12-13")
+        self.assertEqual(result.status, "INVALID")
+        self.assertEqual(result.reason, "DATE_NOT_EXCHANGE_TRADING_DAY")
+
+    def test_new_verified_overlapping_version_supersedes_old(self) -> None:
+        self._import()
+        self._import("SSE-2026-v2", "d" * 64)
+        statuses = self.conn.execute(
+            "SELECT version_name,status FROM exchange_calendar_versions ORDER BY version_name"
+        ).fetchall()
+        self.assertEqual(statuses, [
+            ("SSE-2026-v1", "SUPERSEDED"),
+            ("SSE-2026-v2", "VERIFIED"),
+        ])
+        result = validate_quote_calendar(self.conn, "510720", "2026-12-14")
+        self.assertEqual(result.version_name, "SSE-2026-v2")
+
+
+if __name__ == "__main__":
+    unittest.main()
