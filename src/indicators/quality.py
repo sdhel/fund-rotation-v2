@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
-from typing import Sequence
+from typing import Literal, Sequence
 
 from .core import OHLCBar
 
@@ -16,8 +16,12 @@ class BarQuality:
     reason: str | None
 
 
-def validate_ohlcv_sessions(bars: Sequence[OHLCBar]) -> list[BarQuality]:
-    """Validate ordered exchange-session rows; zero-volume/amount ETF days are invalid."""
+def validate_ohlcv_sessions(
+    bars: Sequence[OHLCBar], instrument_type: Literal["ETF", "INDEX"] = "ETF",
+) -> list[BarQuality]:
+    """Validate ordered exchange sessions; ETF effective days must have positive volume/amount."""
+    if instrument_type not in {"ETF", "INDEX"}:
+        raise ValueError("instrument_type must be ETF or INDEX")
     results: list[BarQuality] = []
     previous: date | None = None
     for bar in bars:
@@ -30,10 +34,9 @@ def validate_ohlcv_sessions(bars: Sequence[OHLCBar]) -> list[BarQuality]:
         elif not bar.source_ok:
             reason = "SOURCE_UNVERIFIED"
         else:
-            fields = {
-                "open": bar.open, "high": bar.high, "low": bar.low,
-                "close": bar.close, "volume": bar.volume, "amount": bar.amount,
-            }
+            fields = {"open": bar.open, "high": bar.high, "low": bar.low, "close": bar.close}
+            if instrument_type == "ETF":
+                fields.update({"volume": bar.volume, "amount": bar.amount})
             for name, value in fields.items():
                 if value is None:
                     reason = f"MISSING_{name.upper()}"
