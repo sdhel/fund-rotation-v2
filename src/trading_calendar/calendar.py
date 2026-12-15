@@ -71,7 +71,10 @@ def _official_url(exchange: str, source_url: str) -> bool:
     hosts = EXCHANGE_HOSTS.get(exchange)
     if not hosts:
         return False
-    host = (urlparse(source_url).hostname or "").lower()
+    parsed = urlparse(source_url)
+    if parsed.scheme != "https":
+        return False
+    host = (parsed.hostname or "").lower()
     return any(host == item or host.endswith("." + item) for item in hosts)
 
 
