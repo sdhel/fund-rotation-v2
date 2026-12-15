@@ -4,7 +4,11 @@ on:
     branches: [main]
     paths:
       - "src/indicators/**"
+      - "src/quote_audit.py"
+      - "src/fetch_quotes.py"
+      - "src/init_db.py"
       - "tests/test_indicators_*.py"
+      - "tests/test_quote_audit.py"
       - ".github/workflows/indicator-v32-tests.yml"
   workflow_dispatch:
 jobs:
@@ -15,7 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Compile indicator package
-        run: python -m compileall -q src/indicators
-      - name: Run V3.2 unit tests
+      - name: Compile indicator and quote audit packages
+        run: python -m compileall -q src/indicators src/quote_audit.py src/fetch_quotes.py src/init_db.py
+      - name: Run V3.2 indicator unit tests
         run: python -m unittest discover -s tests -p "test_indicators_*.py" -v
+      - name: Run quote provenance audit tests
+        run: python -m unittest discover -s tests -p "test_quote_audit.py" -v
