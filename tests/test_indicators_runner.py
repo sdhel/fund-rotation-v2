@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date, timedelta
+
+from src.indicators.core import OHLCBar
+from src.indicators.repository import IndicatorRun
+from src.indicators.runner import (
+    FormalTechnicalConfig, MACDConfig, TechnicalInput, calculate_etf_technical_batch,
+)
+
+
+class RunnerTests(unittest.TestCase):
+    def test_batch_runner_preserves_gap_and_parameter_audit(self) -> None:
+        bars: list[OHLCBar] = []
+        refs: dict[date, str] = {}
+        for i in range(16):
+            day = date(2026, 1, 1) + timedelta(days=i)
+            if i == 6:
+                row = OHLCBar(day, None, None, None, None, None, None)
+            else:
+                close = 1.0 + i / 100
+                row = OHLCBar(day, close, close + .01, close - .01, close, 100, 1000)
+            bars.append(row)
+            refs[day] = f"quote:{day.isoformat()}"
+        config = FormalTechnicalConfig(
+            return_periods=(2,), ma_periods=(3,),
+            macd=MACDConfig(2, 5, 2, 2.0, 6),
+            volatility_period=2, annualization_factor=252, volatility_ddof=0,
+            drawdown_period=3, average_amount_period=3, amount_currency="CNY",
+        )
+        run = IndicatorRun(
+            "run-20260116", "batch-20260116", "510720", "ETF", "2026-01-16",
+            {"ma_periods": [3], "macd": {"fast": 2, "slow": 5, "signal": 2}},
+            {"source": "test-fixture"},
+        )
+        observations = calculate_etf_technical_batch(TechnicalInput(
+            run, bars, refs, "cash-dividend-adjusted", config,
+        ))
+        first_after_gap = next(x for x in observations if x.trade_date == "2026-01-08" and x.indicator_name == "macd_delta_hist")
+        self.assertIsNone(first_after_gap.result.value)
+        self.assertEqual(first_after_gap.result.status, "INSUFFICIENT")
+        ma_rows = [x for x in observations if x.indicator_name == "ma3"]
+        self.assertEqual(ma_rows[-1].params["period"], 3)
+        self.assertEqual(ma_rows[-1].input_price_basis, "cash-dividend-adjusted")
+
+    def test_runner_rejects_missing_source_reference(self) -> None:
+        day = date(2026, 1, 1)
+        row = OHLCBar(day, 1, 1.1, .9, 1, 100, 1000)
+        config = FormalTechnicalConfig(
+            (), (), MACDConfig(2, 5, 2, 2.0, 6),
+            2, 252, 0, 3, 2, "CNY",
+        )
+        run = IndicatorRun("r", "b", "510720", "ETF", "2026-01-01", {}, {})
+        with self.assertRaises(ValueError):
+            calculate_etf_technical_batch(TechnicalInput(
+                run, [row], {}, "cash-dividend-adjusted", config,
+            ))
+
+
+if __name__ == "__main__":
+    unittest.main()
