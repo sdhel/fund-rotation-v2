@@ -41,6 +41,9 @@ def validate_ohlcv_sessions(
                 if value is None:
                     reason = f"MISSING_{name.upper()}"
                     break
+                if isinstance(value, bool):
+                    reason = f"NON_NUMERIC_{name.upper()}"
+                    break
                 try:
                     number = float(value)
                 except (TypeError, ValueError, OverflowError):
