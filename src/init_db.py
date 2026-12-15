@@ -2,6 +2,7 @@
 
 from .db import connect
 from .quote_audit import initialize_quote_audit_schema
+from .trading_calendar.calendar import initialize_trading_calendar_schema
 
 SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS etf_master (
@@ -123,6 +124,7 @@ def initialize_db() -> None:
             ON distributions (code, ex_date, record_date, cash_per_unit)
         """)
         initialize_quote_audit_schema(conn)
+        initialize_trading_calendar_schema(conn)
         conn.commit()
     except Exception:
         conn.rollback()
