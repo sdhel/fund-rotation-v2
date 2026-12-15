@@ -1,0 +1,259 @@
+"""Versioned official SSE/SZSE trading-calendar storage and quote validation."""
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta, datetime, timezone
+from urllib.parse import urlparse
+
+
+EXCHANGE_HOSTS = {
+    "SSE": ("sse.com.cn",),
+    "SZSE": ("szse.cn",),
+}
+CALENDAR_STATUSES = {"PENDING_REVIEW", "VERIFIED", "SUPERSEDED", "REVOKED"}
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarValidation:
+    status: str
+    reason: str | None
+    exchange: str | None
+    version_name: str | None
+
+
+def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
+    """Create versioned calendar tables without modifying existing quote data."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS exchange_calendar_versions (
+            version_id TEXT PRIMARY KEY,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE')),
+            version_name TEXT NOT NULL,
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_document_name TEXT NOT NULL,
+            source_document_sha256 TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            verified_by TEXT,
+            verification_note TEXT,
+            status TEXT NOT NULL CHECK (
+                status IN ('PENDING_REVIEW','VERIFIED','SUPERSEDED','REVOKED')
+            ),
+            UNIQUE(exchange, version_name),
+            CHECK (valid_from <= valid_to)
+        );
+
+        CREATE TABLE IF NOT EXISTS exchange_calendar_days (
+            version_id TEXT NOT NULL REFERENCES exchange_calendar_versions(version_id),
+            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE')),
+            calendar_date TEXT NOT NULL,
+            is_trading_day INTEGER NOT NULL CHECK (is_trading_day IN (0,1)),
+            PRIMARY KEY(version_id, calendar_date)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_exchange_calendar_lookup
+            ON exchange_calendar_days(exchange, calendar_date, version_id);
+        CREATE INDEX IF NOT EXISTS idx_exchange_calendar_versions_status
+            ON exchange_calendar_versions(exchange, status, valid_from, valid_to);
+        """
+    )
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(etf_master)").fetchall()
+    }
+    if "exchange" not in columns:
+        conn.execute("ALTER TABLE etf_master ADD COLUMN exchange TEXT")
+
+
+def _official_url(exchange: str, source_url: str) -> bool:
+    hosts = EXCHANGE_HOSTS.get(exchange)
+    if not hosts:
+        return False
+    host = (urlparse(source_url).hostname or "").lower()
+    return any(host == item or host.endswith("." + item) for item in hosts)
+
+
+def import_official_calendar(
+    conn: sqlite3.Connection,
+    *,
+    exchange: str,
+    version_name: str,
+    valid_from: str,
+    valid_to: str,
+    source_url: str,
+    source_document_name: str,
+    source_document_sha256: str,
+    days: list[tuple[str, bool]],
+    verified_by: str | None = None,
+    verification_note: str | None = None,
+) -> str:
+    """Import a complete daily calendar derived from an official exchange document.
+
+    The caller must compute SHA-256 from the downloaded official document.
+    A calendar is VERIFIED only when an operator supplies a reviewer and note.
+    Every calendar date in the declared range must be present; weekends/holidays
+    must be explicitly represented with is_trading_day=False.
+    """
+    if exchange not in EXCHANGE_HOSTS:
+        raise ValueError("exchange must be SSE or SZSE")
+    if not _official_url(exchange, source_url):
+        raise ValueError(f"source_url must use the official {exchange} domain")
+    start = date.fromisoformat(valid_from)
+    end = date.fromisoformat(valid_to)
+    if start > end:
+        raise ValueError("valid_from must not be after valid_to")
+    if len(source_document_sha256) != 64 or any(
+        c not in "0123456789abcdef" for c in source_document_sha256.lower()
+    ):
+        raise ValueError("source_document_sha256 must be a 64-character SHA-256 hex digest")
+    if not source_document_name.strip():
+        raise ValueError("source_document_name is required")
+    if (verified_by is None) != (verification_note is None):
+        raise ValueError("verified_by and verification_note must be supplied together")
+
+    normalized: dict[str, int] = {}
+    for raw_day, is_open in days:
+        parsed = date.fromisoformat(raw_day)
+        if parsed < start or parsed > end:
+            raise ValueError(f"calendar date outside declared range: {raw_day}")
+        if raw_day in normalized:
+            raise ValueError(f"duplicate calendar date: {raw_day}")
+        normalized[raw_day] = int(bool(is_open))
+
+    expected_count = (end - start).days + 1
+    if len(normalized) != expected_count:
+        raise ValueError(
+            f"calendar must contain every date in range: expected {expected_count}, got {len(normalized)}"
+        )
+    cursor = start
+    while cursor <= end:
+        key = cursor.isoformat()
+        if key not in normalized:
+            raise ValueError(f"calendar date missing: {key}")
+        cursor += timedelta(days=1)
+
+    status = "VERIFIED" if verified_by else "PENDING_REVIEW"
+    version_id = hashlib.sha256(
+        f"{exchange}|{version_name}|{source_document_sha256}".encode("utf-8")
+    ).hexdigest()
+    imported_at = datetime.now(timezone.utc).isoformat()
+
+    conn.execute("BEGIN")
+    try:
+        conn.execute(
+            """INSERT INTO exchange_calendar_versions
+            (version_id,exchange,version_name,valid_from,valid_to,source_url,
+             source_document_name,source_document_sha256,imported_at,
+             verified_by,verification_note,status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                version_id, exchange, version_name, valid_from, valid_to, source_url,
+                source_document_name, source_document_sha256.lower(), imported_at,
+                verified_by, verification_note, status,
+            ),
+        )
+        conn.executemany(
+            """INSERT INTO exchange_calendar_days
+            (version_id,exchange,calendar_date,is_trading_day)
+            VALUES (?,?,?,?)""",
+            [(version_id, exchange, day, is_open) for day, is_open in sorted(normalized.items())],
+        )
+        if status == "VERIFIED":
+            conn.execute(
+                """UPDATE exchange_calendar_versions
+                   SET status='SUPERSEDED'
+                   WHERE exchange=? AND version_id<>? AND status='VERIFIED'
+                     AND NOT (valid_to < ? OR valid_from > ?)""",
+                (exchange, version_id, valid_from, valid_to),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return version_id
+
+
+def validate_quote_calendar(
+    conn: sqlite3.Connection, code: str, trade_date: str
+) -> CalendarValidation:
+    """Validate all audit copies for one ETF/date against its active official calendar."""
+    row = conn.execute(
+        "SELECT exchange FROM etf_master WHERE code=?", (code,)
+    ).fetchone()
+    if row is None or row[0] not in EXCHANGE_HOSTS:
+        return CalendarValidation("PENDING_CALENDAR", "ETF_EXCHANGE_NOT_CONFIGURED", None, None)
+    exchange = str(row[0])
+    versions = conn.execute(
+        """SELECT version_id,version_name
+           FROM exchange_calendar_versions
+           WHERE exchange=? AND status='VERIFIED'
+             AND valid_from<=? AND valid_to>=?
+           ORDER BY imported_at DESC""",
+        (exchange, trade_date, trade_date),
+    ).fetchall()
+    if not versions:
+        return CalendarValidation("PENDING_CALENDAR", "OFFICIAL_CALENDAR_NOT_AVAILABLE", exchange, None)
+    if len(versions) != 1:
+        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_VERSION_AMBIGUOUS", exchange, None)
+
+    version_id, version_name = str(versions[0][0]), str(versions[0][1])
+    day = conn.execute(
+        """SELECT is_trading_day FROM exchange_calendar_days
+           WHERE version_id=? AND calendar_date=?""",
+        (version_id, trade_date),
+    ).fetchone()
+    if day is None:
+        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_DATE_MISSING", exchange, version_name)
+    if int(day[0]) == 0:
+        return CalendarValidation("INVALID", "DATE_NOT_EXCHANGE_TRADING_DAY", exchange, version_name)
+    return CalendarValidation("VALID", None, exchange, version_name)
+
+
+def validate_and_update_quote_audit(
+    conn: sqlite3.Connection, code: str, trade_date: str
+) -> CalendarValidation:
+    """Update every append-only ingestion copy and its batch quality state."""
+    result = validate_quote_calendar(conn, code, trade_date)
+    audits = conn.execute(
+        """SELECT batch_id FROM quote_ingestion_records
+           WHERE code=? AND trade_date=?""",
+        (code, trade_date),
+    ).fetchall()
+    if not audits:
+        return result
+
+    conn.execute("BEGIN")
+    try:
+        for (batch_id,) in audits:
+            conn.execute(
+                """UPDATE quote_ingestion_records
+                   SET indicator_quality_status=?, indicator_quality_reason=?
+                   WHERE batch_id=? AND code=? AND trade_date=?""",
+                (result.status, result.reason, batch_id, code, trade_date),
+            )
+            remaining = conn.execute(
+                """SELECT COUNT(*) FROM quote_ingestion_records
+                   WHERE batch_id=? AND indicator_quality_status<>'VALID'""",
+                (batch_id,),
+            ).fetchone()[0]
+            if result.status == "VALID" and remaining == 0:
+                conn.execute(
+                    """UPDATE quote_ingestion_batches
+                       SET calendar_version=?, quality_status='CALENDAR_VERIFIED'
+                       WHERE batch_id=?""",
+                    (result.version_name, batch_id),
+                )
+            else:
+                conn.execute(
+                    """UPDATE quote_ingestion_batches
+                       SET calendar_version=?, quality_status='PENDING_CALENDAR'
+                       WHERE batch_id=?""",
+                    (result.version_name or "UNVERIFIED", batch_id),
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return result
