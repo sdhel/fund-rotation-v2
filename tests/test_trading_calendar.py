@@ -142,5 +142,52 @@ class TradingCalendarTests(unittest.TestCase):
         self.assertEqual(result.version_name, "SSE-2026-v2")
 
 
+    def test_partial_verified_replacement_is_rejected_without_superseding_old(self) -> None:
+        self._import()
+        with self.assertRaisesRegex(ValueError, "must fully cover"):
+            import_official_calendar(
+                self.conn,
+                exchange="SSE",
+                version_name="SSE-2026-partial",
+                valid_from="2026-12-12",
+                valid_to="2026-12-14",
+                source_url="https://www.sse.com.cn/",
+                source_document_name="SSE_partial.pdf",
+                source_document_sha256="e" * 64,
+                days=[
+                    ("2026-12-12", False),
+                    ("2026-12-13", False),
+                    ("2026-12-14", True),
+                ],
+                verified_by="reviewer",
+                verification_note="Reviewed merged notice.",
+            )
+        old = self.conn.execute(
+            "SELECT status FROM exchange_calendar_versions WHERE version_name='SSE-2026-v1'"
+        ).fetchone()
+        self.assertEqual(old, ("VERIFIED",))
+        result = validate_quote_calendar(self.conn, "510720", "2026-12-11")
+        self.assertEqual(result.status, "VALID")
+
+    def test_calendar_day_requires_boolean_value(self) -> None:
+        with self.assertRaisesRegex(ValueError, "must be bool"):
+            import_official_calendar(
+                self.conn,
+                exchange="SSE",
+                version_name="bad-bool",
+                valid_from="2026-12-11",
+                valid_to="2026-12-14",
+                source_url="https://www.sse.com.cn/",
+                source_document_name="notice.pdf",
+                source_document_sha256="f" * 64,
+                days=[
+                    ("2026-12-11", 1),
+                    ("2026-12-12", False),
+                    ("2026-12-13", False),
+                    ("2026-12-14", True),
+                ],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
