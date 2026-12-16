@@ -42,11 +42,11 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     importer = subparsers.add_parser("import", help="导入官方公告整理的完整日历CSV")
-    importer.add_argument("--exchange", choices=("SSE", "SZSE"), required=True)
+    importer.add_argument("--exchange", choices=("SSE",), required=True)
     importer.add_argument("--version", required=True, help="例如 SSE-2026-v1")
     importer.add_argument("--from-date", required=True, help="YYYY-MM-DD")
     importer.add_argument("--to-date", required=True, help="YYYY-MM-DD")
-    importer.add_argument("--source-url", required=True, help="上交所或深交所官方公告URL")
+    importer.add_argument("--source-url", required=True, help="统一日历采用上交所官方公告URL")
     importer.add_argument("--source-document", required=True, type=Path, help="已下载的官方公告原件")
     importer.add_argument("--csv", required=True, type=Path, help="完整日历CSV，须包含区间内每一个自然日")
     importer.add_argument("--verified-by", help="完成官方公告逐日复核的操作人")
@@ -57,7 +57,7 @@ def main() -> None:
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
 
     revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
-    revoker.add_argument("--exchange", choices=("SSE", "SZSE"), required=True)
+    revoker.add_argument("--exchange", choices=("SSE",), required=True)
     revoker.add_argument("--version", required=True)
     revoker.add_argument("--revoked-by", required=True)
     revoker.add_argument("--reason", required=True)
