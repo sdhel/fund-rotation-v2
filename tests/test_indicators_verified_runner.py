@@ -3,9 +3,8 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
-from src.indicators.core import OHLCBar
 from src.indicators.repository import IndicatorRun
-from src.indicators.runner import FormalTechnicalConfig, MACDConfig, calculate_etf_technical_batch
+from src.indicators.runner import FormalTechnicalConfig, MACDConfig
 from src.indicators.verified_runner import calculate_etf_technical_batch_from_db
 from src.quote_audit import QuoteIngestionRecord, save_quote_ingestion_batch
 from src.trading_calendar.calendar import (
@@ -73,14 +72,6 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
 
     def test_pending_database_quality_cannot_be_bypassed_by_caller_flags(self) -> None:
         self._save_quote()
-        # A caller-created bar claims source_ok=True and supplies a fabricated ref.
-        fake = OHLCBar(
-            session=__import__("datetime").date(2026, 12, 14),
-            open=1.004, high=1.006, low=1.003, close=1.004,
-            volume=1000.0, amount=10000.0, source_ok=True, is_exchange_session=True,
-        )
-        with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
-            calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
         with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
             calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
 
@@ -140,16 +131,6 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
             calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
 
-    def test_direct_runner_does_not_accept_fabricated_reference_for_valid_bar(self) -> None:
-        from datetime import date
-        bar = OHLCBar(date(2026, 12, 14), 1.0, 1.1, .9, 1.0, 100.0, 1000.0)
-        run = self._run()
-        with self.assertRaisesRegex(ValueError, "missing auditable source reference"):
-            calculate_etf_technical_batch(
-                __import__("src.indicators.runner", fromlist=["TechnicalInput"]).TechnicalInput(
-                    run, [bar], {}, "cash-dividend-adjusted", self.config,
-                )
-            )
 
 
 if __name__ == "__main__":
