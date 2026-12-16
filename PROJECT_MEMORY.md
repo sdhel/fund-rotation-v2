@@ -208,3 +208,13 @@ git pull --ff-only
 - `verified_runner.py` 仅将交易日历状态为 `VALID` 的日期视为交易日；INVALID/PENDING均不放行。
 - `src/main.py` 的技术指标阶段已暂时禁止调用旧版 `calculate_indicators.py`，在复权与V3.2审计保存链路完成前明确失败关闭。
 - 当前提交未实现分红/份额变动事件数据库读取及复权调用，也未接通V3.2正式结果保存；Source服务器测试和生产部署均未完成。
+
+
+## 2026-12-16 指数技术指标统一架构推进
+- GitHub main基线：`d62c769c28ba12a0bd48aeed3061e5a7ba81bf2e`。
+- 已复核V3.2代码：`IndicatorRun`和`indicator_runs`支持`ETF/INDEX`；`quality.py`的OHLC质量校验可按INDEX不要求volume/amount；但`verified_runner.py`当前正式数据库入口仍只读取`daily_quotes`并拒绝INDEX。
+- `runner.py`当前批量纯计算器仍是ETF专用，要求`cash-dividend-adjusted`输入并计算AverageAmount；不能直接把它用于指数。
+- 细分1.2已存在指数成分股广度设计，定义五个指数及其成分股涨跌家数口径；该模块与指数自身OHLC技术指标是两条独立数据链。
+- 在细分3.1新增第13节“INDEX指数技术指标扩展设计（待实施）”：指数使用独立行情表、来源审计和市场交易日历；价格技术指标可复用纯公式；不应用ETF分红/份额复权、分红收益率或AverageAmount；INDEX参数独立评审；正式入口必须通过数据库审计并调用追加式保存。
+- 本次仅更新设计文档和项目记忆，不修改Python、配置或数据库Schema；未创建指数行情表，未实现INDEX正式计算入口。
+- Source服务器尚未拉取本次文档更新；生产目录保持不动。
