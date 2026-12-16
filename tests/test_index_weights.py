@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 import unittest
+from unittest.mock import Mock
 
 from src.index_weights import (
     ParsedWeightFile,
@@ -51,6 +52,49 @@ class IndexWeightPersistenceTests(unittest.TestCase):
             parsed=parsed,
         )
 
+
+
+    def test_blocked_download_is_audited_and_not_retried(self) -> None:
+        detail = Mock()
+        detail.status_code = 200
+        detail.headers = {"Content-Type": "application/json"}
+        detail.raise_for_status.return_value = None
+        detail.json.return_value = {
+            "data": {
+                "样本权重": [
+                    {"filePath": "https://oss-ch.csindex.com.cn/official/000922.xls"}
+                ]
+            }
+        }
+        blocked = Mock()
+        blocked.status_code = 403
+        blocked.headers = {"Content-Type": "text/html"}
+        blocked.content = b"<!DOCTYPE html>"
+        session = Mock()
+        session.get.side_effect = [detail, blocked]
+
+        from src.index_weights import collect_latest_weight_snapshot
+
+        result = collect_latest_weight_snapshot(
+            self.conn,
+            attempt_date="2026-12-16",
+            session=session,
+        )
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(session.get.call_count, 2)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT audit_status,http_status,content_type "
+                "FROM index_weight_file_audit"
+            ).fetchone(),
+            ("BLOCKED", 403, "text/html"),
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM index_constituent_weights"
+            ).fetchone()[0],
+            0,
+        )
 
     def test_schema_initialization_is_idempotent(self) -> None:
         initialize_index_weight_schema(self.conn)
