@@ -248,6 +248,76 @@ def import_official_calendar(
 
 
 
+
+def verify_calendar_version(
+    conn: sqlite3.Connection, *, exchange: str, version_name: str,
+    verified_by: str, verification_note: str,
+) -> str:
+    """Verify an imported pending calendar after checking its source and full date coverage.
+
+    This operation changes only the calendar version metadata. It does not
+    update quote-ingestion quality decisions; those require a separate,
+    explicit validation step.
+    """
+    if exchange not in EXCHANGE_HOSTS:
+        raise ValueError("exchange must be SSE or SZSE")
+    if not verified_by.strip() or not verification_note.strip():
+        raise ValueError("verified_by and verification_note are required")
+    row = conn.execute(
+        """SELECT version_id,valid_from,valid_to,source_url,source_document_sha256,status
+           FROM exchange_calendar_versions
+           WHERE exchange=? AND version_name=?""",
+        (exchange, version_name),
+    ).fetchone()
+    if row is None:
+        raise ValueError("calendar version not found")
+    version_id, valid_from, valid_to, source_url, digest, status = row
+    if status != "PENDING_REVIEW":
+        raise ValueError(f"calendar version must be PENDING_REVIEW, got {status}")
+    if not _official_url(exchange, str(source_url)):
+        raise ValueError("calendar source URL is not an approved official domain")
+    digest_text = str(digest).lower()
+    if len(digest_text) != 64 or any(c not in "0123456789abcdef" for c in digest_text):
+        raise ValueError("stored source document SHA-256 is invalid")
+
+    start = date.fromisoformat(str(valid_from))
+    end = date.fromisoformat(str(valid_to))
+    expected = (end - start).days + 1
+    day_rows = conn.execute(
+        """SELECT calendar_date,is_trading_day
+           FROM exchange_calendar_days
+           WHERE version_id=? ORDER BY calendar_date""",
+        (version_id,),
+    ).fetchall()
+    if len(day_rows) != expected:
+        raise ValueError(f"calendar coverage mismatch: expected {expected}, got {len(day_rows)}")
+    cursor = start
+    for calendar_date, is_trading_day in day_rows:
+        if str(calendar_date) != cursor.isoformat():
+            raise ValueError(f"calendar date gap or disorder at {cursor.isoformat()}")
+        if int(is_trading_day) not in (0, 1):
+            raise ValueError(f"invalid trading-day flag at {calendar_date}")
+        cursor += timedelta(days=1)
+    if cursor != end + timedelta(days=1):
+        raise ValueError("calendar does not cover the declared end date")
+
+    conn.execute("BEGIN")
+    try:
+        conn.execute(
+            """UPDATE exchange_calendar_versions
+               SET status='VERIFIED',verified_by=?,verification_note=?
+               WHERE version_id=? AND status='PENDING_REVIEW'""",
+            (verified_by.strip(), verification_note.strip(), version_id),
+        )
+        if conn.execute("SELECT changes()").fetchone()[0] != 1:
+            raise ValueError("calendar status changed during verification")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return str(version_id)
+
+
 def _invalidate_calendar_audits(
     conn: sqlite3.Connection, version_id: str, version_name: str, action: str,
 ) -> int:
