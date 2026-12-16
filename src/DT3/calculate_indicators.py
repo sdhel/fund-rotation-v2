@@ -13,7 +13,7 @@ from typing import TypeAlias, cast
 
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 IndicatorRecord: TypeAlias = tuple[str, str, str, float]
 
