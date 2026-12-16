@@ -200,3 +200,11 @@ git pull --ff-only
 
 ---
 维护规则：每次重要架构、目录、业务规则、服务器部署状态发生变化时，更新本文件的“已完成工作”“提交记录”“验证状态”和“后续工作”，保留历史决策，不用当前状态覆盖仍有审计价值的历史结果。
+
+
+## 2026-12-16 指标安全闸门修复
+- GitHub main 新提交：`7e23b3b72e3490fb97a8014ca9d7ab980385ef99`（fix: fail closed on unverified indicator inputs）。
+- `src/DT0/init_db.py` 已纳入 `initialize_v32_schema(conn)`，由DT0协调初始化V3.2审计表。
+- `verified_runner.py` 仅将交易日历状态为 `VALID` 的日期视为交易日；INVALID/PENDING均不放行。
+- `src/main.py` 的技术指标阶段已暂时禁止调用旧版 `calculate_indicators.py`，在复权与V3.2审计保存链路完成前明确失败关闭。
+- 当前提交未实现分红/份额变动事件数据库读取及复权调用，也未接通V3.2正式结果保存；Source服务器测试和生产部署均未完成。

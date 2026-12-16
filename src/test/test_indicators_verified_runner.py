@@ -70,6 +70,32 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
             {"test": True}, {"source": "database-gate"},
         )
 
+    def test_non_trading_calendar_date_is_not_an_exchange_session(self) -> None:
+        from src.DT2.DT2_2_trading_calendar.calendar import CalendarValidation
+        from src.DT3.DT3_1_indicators.verified_runner import _is_exchange_session
+
+        self.assertFalse(_is_exchange_session(CalendarValidation(
+            "INVALID", "DATE_NOT_EXCHANGE_TRADING_DAY", "SSE", "SSE-test-v1"
+        )))
+
+    def test_pending_calendar_date_is_not_an_exchange_session(self) -> None:
+        from src.DT2.DT2_2_trading_calendar.calendar import CalendarValidation
+        from src.DT3.DT3_1_indicators.verified_runner import _is_exchange_session
+
+        for reason in ("OFFICIAL_CALENDAR_NOT_AVAILABLE", "CALENDAR_DATE_MISSING"):
+            with self.subTest(reason=reason):
+                self.assertFalse(_is_exchange_session(CalendarValidation(
+                    "PENDING_CALENDAR", reason, "SSE", None
+                )))
+
+    def test_verified_calendar_date_is_an_exchange_session(self) -> None:
+        from src.DT2.DT2_2_trading_calendar.calendar import CalendarValidation
+        from src.DT3.DT3_1_indicators.verified_runner import _is_exchange_session
+
+        self.assertTrue(_is_exchange_session(CalendarValidation(
+            "VALID", None, "SSE", "SSE-test-v1"
+        )))
+
     def test_pending_database_quality_cannot_be_bypassed_by_caller_flags(self) -> None:
         self._save_quote()
         with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):

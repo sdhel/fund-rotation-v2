@@ -10,7 +10,7 @@ from typing import Mapping
 from .core import OHLCBar
 from .repository import IndicatorObservation, IndicatorRun
 from .runner import FormalTechnicalConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked
-from src.DT2.DT2_2_trading_calendar.calendar import validate_quote_calendar
+from src.DT2.DT2_2_trading_calendar.calendar import CalendarValidation, validate_quote_calendar
 
 
 _QUOTE_FIELDS = ("open", "high", "low", "close", "volume", "amount")
@@ -84,6 +84,11 @@ def _verified_source_ref(
     return next(iter(refs))
 
 
+def _is_exchange_session(calendar: CalendarValidation) -> bool:
+    """Only a VALID official-calendar result represents an exchange session."""
+    return calendar.status == "VALID"
+
+
 def calculate_etf_technical_batch_from_db(
     conn: sqlite3.Connection,
     run: IndicatorRun,
@@ -117,7 +122,7 @@ def calculate_etf_technical_batch_from_db(
         source_ref = _verified_source_ref(conn, str(code), str(trade_date), tuple(row))
         calendar = validate_quote_calendar(conn, str(code), str(trade_date))
         # Only an explicitly verified exchange-calendar session is a trading day.
-        is_exchange_session = calendar.status == "VALID"
+        is_exchange_session = _is_exchange_session(calendar)
         bars.append(OHLCBar(
             session=session,
             open=values[0], high=values[1], low=values[2], close=values[3],
