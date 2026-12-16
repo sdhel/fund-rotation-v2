@@ -218,3 +218,11 @@ git pull --ff-only
 - 在细分3.1新增第13节“INDEX指数技术指标扩展设计（待实施）”：指数使用独立行情表、来源审计和市场交易日历；价格技术指标可复用纯公式；不应用ETF分红/份额复权、分红收益率或AverageAmount；INDEX参数独立评审；正式入口必须通过数据库审计并调用追加式保存。
 - 本次仅更新设计文档和项目记忆，不修改Python、配置或数据库Schema；未创建指数行情表，未实现INDEX正式计算入口。
 - Source服务器尚未拉取本次文档更新；生产目录保持不动。
+
+
+## 指数指标纯计算执行器第一阶段（2026-12-16）
+- GitHub main基线：`e2711d04d015ef5b84fcc0f2829a5c5fee1bfa63`；本次在其后增加INDEX纯计算执行器。
+- `core.py`：OHLC检查显式区分ETF/INDEX；ETF默认仍要求正成交量和成交额，INDEX可缺省成交量和成交额。KDJ、ATR、波动率增加可选标的类型，默认ETF以保持既有调用行为。
+- `runner.py`：新增`IndexTechnicalConfig`、`IndexTechnicalInput`和`_calculate_index_technical_batch_unchecked`，仅处理价格类Return_N、MA、MACD、波动率、MDD；不计算AverageAmount、分红指标或ETF复权。
+- 新增`src/test/test_indicators_index_runner.py`，覆盖INDEX缺少成交量/成交额、ETF默认规则保持、标的类型与价格口径校验。
+- 这是内部纯计算执行器，不具备数据库来源审计和官方日历闸门，不得用于正式评分或交易信号；Source服务器尚未拉取和运行测试。

@@ -189,7 +189,12 @@ def macd(
     return output
 
 
-def _validate_bars(bars: Sequence[OHLCBar]) -> list[bool]:
+def _validate_bars(
+    bars: Sequence[OHLCBar], instrument_type: Literal["ETF", "INDEX"] = "ETF",
+) -> list[bool]:
+    """Validate OHLC bars; only ETF inputs require turnover fields."""
+    if instrument_type not in {"ETF", "INDEX"}:
+        raise ValueError("instrument_type must be ETF or INDEX")
     valid: list[bool] = []
     previous_date: date | None = None
     for bar in bars:
@@ -203,10 +208,16 @@ def _validate_bars(bars: Sequence[OHLCBar]) -> list[bool]:
         if ok:
             o, h, l, c = (float(x) for x in values)  # type: ignore[arg-type]
             ok = h >= max(o, l, c) and l <= min(o, h, c)
-        if ok and (bar.volume is None or bar.amount is None):
-            ok = False
-        if ok:
-            ok = isfinite(float(bar.volume)) and isfinite(float(bar.amount)) and float(bar.volume) > 0 and float(bar.amount) > 0
+        if ok and instrument_type == "ETF":
+            if bar.volume is None or bar.amount is None:
+                ok = False
+            else:
+                ok = (
+                    isfinite(float(bar.volume))
+                    and isfinite(float(bar.amount))
+                    and float(bar.volume) > 0
+                    and float(bar.amount) > 0
+                )
         valid.append(bool(ok))
     return valid
 
@@ -214,6 +225,7 @@ def _validate_bars(bars: Sequence[OHLCBar]) -> list[bool]:
 def kdj(
     bars: Sequence[OHLCBar], rsv_period: int, k_smoothing: int,
     d_smoothing: int, initial_k: float, initial_d: float,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> dict[str, list[Result]]:
     for name, value in (("rsv_period", rsv_period), ("k_smoothing", k_smoothing), ("d_smoothing", d_smoothing)):
         _positive_int(value, name)
@@ -221,7 +233,7 @@ def kdj(
         _finite(value, name)
         if not 0 <= value <= 100:
             raise ValueError(f"{name} must be within [0, 100]")
-    valid = _validate_bars(bars)
+    valid = _validate_bars(bars, instrument_type)
     keys = ("rsv", "k", "d", "j")
     out = {k: [] for k in keys}
     state_k, state_d = initial_k, initial_d
@@ -349,6 +361,7 @@ def atr(
     bars: Sequence[OHLCBar], atr_period: int, smoothing_method: Smoothing,
     initialization_method: str, first_tr_policy: Literal["HIGH_LOW_RANGE", "INVALID"],
     warmup_period: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> list[Result]:
     _positive_int(atr_period, "atr_period")
     _positive_int(warmup_period, "warmup_period")
@@ -359,7 +372,7 @@ def atr(
         raise ValueError("initialization_method does not match smoothing_method")
     if first_tr_policy not in ("HIGH_LOW_RANGE", "INVALID"):
         raise ValueError("invalid first_tr_policy")
-    valid = _validate_bars(bars)
+    valid = _validate_bars(bars, instrument_type)
     tr: list[float | None] = [None] * len(bars)
     for i, bar in enumerate(bars):
         if not valid[i]:
@@ -391,12 +404,13 @@ def atr(
 
 def volatility(
     bars: Sequence[OHLCBar], n: int, annualization_factor: float, ddof: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> Result:
     _positive_int(n, "n")
     _finite(annualization_factor, "annualization_factor")
     if annualization_factor <= 0:
         raise ValueError("annualization_factor must be > 0")
-    valid = _validate_bars(bars)
+    valid = _validate_bars(bars, instrument_type)
     samples: list[float] = []
     for i in range(1, len(bars)):
         if valid[i] and valid[i - 1]:
