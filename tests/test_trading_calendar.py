@@ -211,6 +211,55 @@ class TradingCalendarTests(unittest.TestCase):
         self.assertEqual(result.exchange, "SSE")
         self.assertEqual(result.version_name, "SSE-2026-v1")
 
+
+    def test_verify_pending_calendar_checks_coverage_and_does_not_update_quotes(self) -> None:
+        quote = QuoteIngestionRecord(
+            "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 1000.0, 10000.0
+        )
+        batch_id, _ = save_quote_ingestion_batch(
+            self.conn, [quote], "20261214", "20261214"
+        )
+        self.conn.commit()
+        version_id = import_official_calendar(
+            self.conn,
+            exchange="SSE",
+            version_name="SSE-2026-pending",
+            valid_from="2026-12-11",
+            valid_to="2026-12-14",
+            source_url="https://www.sse.com.cn/services/tradingservice/tradingcalendar/",
+            source_document_name="SSE_2026_notice.pdf",
+            source_document_sha256="a" * 64,
+            days=self._days(),
+        )
+        verified_id = verify_calendar_version(
+            self.conn,
+            exchange="SSE",
+            version_name="SSE-2026-pending",
+            verified_by="test-reviewer",
+            verification_note="Checked official notice and all 4 calendar dates.",
+        )
+        self.assertEqual(verified_id, version_id)
+        status = self.conn.execute(
+            "SELECT status,verified_by,verification_note FROM exchange_calendar_versions WHERE version_id=?",
+            (version_id,),
+        ).fetchone()
+        self.assertEqual(status, (
+            "VERIFIED", "test-reviewer", "Checked official notice and all 4 calendar dates."
+        ))
+        quote_status = self.conn.execute(
+            "SELECT indicator_quality_status,indicator_quality_reason FROM quote_ingestion_records WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(quote_status, ("PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"))
+
+    def test_verify_rejects_non_pending_calendar(self) -> None:
+        self._import()
+        with self.assertRaisesRegex(ValueError, "must be PENDING_REVIEW"):
+            verify_calendar_version(
+                self.conn, exchange="SSE", version_name="SSE-2026-v1",
+                verified_by="reviewer", verification_note="reviewed",
+            )
+
     def test_calendar_day_requires_boolean_value(self) -> None:
         with self.assertRaisesRegex(ValueError, "must be bool"):
             import_official_calendar(
