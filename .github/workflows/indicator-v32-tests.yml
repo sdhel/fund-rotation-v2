@@ -3,18 +3,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/indicators/**"
-      - "src/quote_audit.py"
-      - "src/trading_calendar/**"
-      - "src/seed_etfs.py"
+      - "src/DT0/**"
+      - "src/DT1/**"
+      - "src/DT2/**"
+      - "src/DT3/**"
+      - "src/test/**"
       - "config/etf_exchanges.json"
-      - "tests/test_trading_calendar.py"
-      - "src/fetch_quotes.py"
-      - "src/quote_backfill.py"
-      - "tests/test_quote_backfill.py"
-      - "src/init_db.py"
-      - "tests/test_indicators_*.py"
-      - "tests/test_quote_audit.py"
       - ".github/workflows/indicator-v32-tests.yml"
   workflow_dispatch:
 jobs:
@@ -25,14 +19,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Compile indicator and quote audit packages
-        run: python -m compileall -q src/indicators src/trading_calendar src/quote_audit.py src/quote_backfill.py src/fetch_quotes.py src/init_db.py src/seed_etfs.py
-      - name: Run V3.2 indicator unit tests
-        run: python -m unittest discover -s tests -p "test_indicators_*.py" -v
-      - name: Run official trading calendar tests
-        run: python -m unittest discover -s tests -p "test_trading_calendar.py" -v
-      - name: Run quote provenance audit tests
-        run: python -m unittest discover -s tests -p "test_quote_audit.py" -v
-
+      - name: Compile source
+        run: python -m compileall -q src
+      - name: Run indicator unit tests
+        run: python -m unittest discover -s src/test -p "test_indicators_*.py" -v
+      - name: Run trading calendar tests
+        run: python -m unittest discover -s src/test -p "test_trading_calendar.py" -v
+      - name: Run quote audit tests
+        run: python -m unittest discover -s src/test -p "test_quote_audit.py" -v
       - name: Run quote backfill tests
-        run: python -m unittest discover -s tests -p "test_quote_backfill.py" -v
+        run: python -m unittest discover -s src/test -p "test_quote_backfill.py" -v
+      - name: Run remaining unit tests
+        run: python -m unittest discover -s src/test -p "test_*.py" -v

@@ -61,7 +61,7 @@ echo "[通过] src目录全部Python模块语法检查通过。"
 echo
 echo "[3/4] 采集ETF历史正式净值..."
 echo "数据库：${FUND_ROTATION_DB_PATH}"
-if ! "${PYTHON}" -m src.fetch_nav_history "$@"; then
+if ! "${PYTHON}" -m src.DT1.fetch_nav_history "$@"; then
     echo "[失败] 历史净值采集未完整成功，流水线停止。" >&2
     echo "[提示] 已成功取得的数据可能已按UPSERT写入测试库；请检查采集日志。" >&2
     exit 1
@@ -69,7 +69,7 @@ fi
 
 echo
 echo "[4/4] 执行历史净值数据质量检查..."
-if ! "${PYTHON}" -m src.validate_nav; then
+if ! "${PYTHON}" -m src.DT2.validate_nav; then
     echo "[失败] 净值质量检查发现ERROR或检查无法完成，流水线停止。" >&2
     exit 1
 fi

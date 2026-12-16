@@ -1,43 +1,63 @@
-
 # 基金轮动 V2.0
 
+Python ETF量化分析系统。当前已实现行情/净值/分红采集、数据审计、交易日历及指标计算；评分、交易信号、轮动决策和报告模块按设计文档逐步开发，未实现的流程不得视为已上线。
 
+## 代码结构
 
-Python ETF双引擎量化分析系统。
+```text
+src/
+├── main.py                 # 唯一系统主入口
+├── DT0/                    # 数据库路径、连接与初始化协调
+├── DT1/                    # 行情、净值、分红及指数数据采集
+├── DT2/                    # 交易日历、数据评审与质量检查
+├── DT3/                    # 指标计算
+└── test/                   # 自动化测试与只读诊断脚本
+```
 
-
-
-## 模块
-
-- V2.0-A：行情、净值、分红数据采集
-
-- V2.0-B：指标计算、双引擎评分
-
-- SQLite：结构化历史数据
-
-- CSV/Parquet：原始数据归档
-
-
+设计文档位于 `doc/`，按 `细分0`—`细分7` 分类。Python业务代码目录与文档细分编号对应；具体实现以各细分文档及测试为准。
 
 ## 环境
 
-Ubuntu 24.04 / Python 3.12+
+- Ubuntu 24.04
+- Python 3.12+
+- SQLite
 
+## 安装
 
-
-## 初始化
-
+```bash
 python3 -m venv .venv
-
 source .venv/bin/activate
-
 pip install -r requirements.txt
+```
 
-python -m src.init_db
+## 数据库初始化
 
+```bash
+python -m src.DT0.init_db
+```
 
+数据库路径可通过 `FUND_ROTATION_DB_PATH` 指定。测试环境必须显式使用测试数据库，禁止将测试命令指向生产数据库。
 
-注意：当前版本是基础项目骨架，完整行情采集、
+## 主流程
 
-指标计算、评分和自动报告模块尚待开发。
+```bash
+python -m src.main
+```
 
+主流程开关和历史数据起始日期由 `config/pipeline.json` 控制。
+
+## 测试
+
+```bash
+python -m compileall -q src
+python -m unittest discover -s src/test -p "test_*.py" -v
+```
+
+注意：`src/test/` 中同时包含unittest测试和需要单独运行的联网诊断脚本。上面的unittest发现命令只运行符合测试命名约定且包含测试用例的文件；联网诊断脚本应按其自身说明单独执行，不应批量触发。
+
+## 安全约束
+
+1. Source开发测试目录为 `/opt/fund_rotation_source`，生产目录为 `/opt/fund_rotation`。
+2. 测试前确认 `FUND_ROTATION_DB_PATH` 指向Source测试库。
+3. 初始化和结构升级必须幂等，不得清空或重建已有业务数据。
+4. 未开发的评分、交易信号、轮动决策和报告流程不得打开对应执行开关。

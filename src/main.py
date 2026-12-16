@@ -10,8 +10,8 @@ from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from typing import TypedDict, cast
 
-from .acquisition import validate_date_range
-from .db import ROOT
+from .DT1.acquisition import validate_date_range
+from .DT0.db import ROOT
 
 
 class ExecutionConfig(TypedDict):
@@ -139,20 +139,20 @@ def _run_stage(
 
 
 def _init_database() -> None:
-    from .init_db import initialize_db
+    from .DT0.init_db import initialize_db
 
     initialize_db()
     print("[成功] 数据库表结构初始化完成。")
 
 
 def _seed_etfs() -> None:
-    from .seed_etfs import main as seed_main
+    from .DT1.seed_etfs import main as seed_main
 
     seed_main()
 
 
 def _import_historical_quotes(start_date: str) -> None:
-    from .fetch_quotes import main as quotes_main
+    from .DT1.DT1_1_fetch_quotes import main as quotes_main
 
     end_date: str = (date.today() - timedelta(days=1)).strftime("%Y%m%d")
     _invoke_cli(
@@ -163,7 +163,7 @@ def _import_historical_quotes(start_date: str) -> None:
 
 
 def _import_historical_nav(start_date: str) -> int | None:
-    from .fetch_nav_history import main as nav_history_main
+    from .DT1.fetch_nav_history import main as nav_history_main
 
     end_date: str = (date.today() - timedelta(days=1)).strftime("%Y%m%d")
     return _invoke_cli(
@@ -175,53 +175,53 @@ def _import_historical_nav(start_date: str) -> int | None:
 
 def _import_today_quotes() -> None:
     """采集盘中腾讯实时行情快照。"""
-    from .fetch_realtime_quotes import main as realtime_main
+    from .DT1.fetch_realtime_quotes import main as realtime_main
 
     _invoke_cli("fetch_realtime_quotes", realtime_main, [])
 
 
 def _import_today_historical_quotes() -> None:
     """收盘后通过历史日线接口补齐当日正式行情。"""
-    from .fetch_quotes import main as quotes_main
+    from .DT1.DT1_1_fetch_quotes import main as quotes_main
 
     today: str = date.today().strftime("%Y%m%d")
     _invoke_cli("fetch_quotes", quotes_main, ["--start", today, "--end", today])
 
 
 def _fetch_latest_nav() -> None:
-    from .fetch_nav import main as nav_main
+    from .DT1.fetch_nav import main as nav_main
 
     # 当前fetch_nav.py只查询并显示最新净值，尚未写入daily_nav。
     _invoke_cli("fetch_nav", nav_main, [])
 
 
 def _fetch_latest_official_nav() -> int:
-    from .fetch_nav_history import fetch_latest_nav
+    from .DT1.fetch_nav_history import fetch_latest_nav
 
     return fetch_latest_nav()
 
 
 def _validate_nav_quality() -> int:
-    from .validate_nav import run_quality_check
+    from .DT2.validate_nav import run_quality_check
 
     return run_quality_check()
 
 
 def _calculate_technical_indicators() -> None:
-    from .calculate_indicators import main as indicators_main
+    from .DT3.calculate_indicators import main as indicators_main
 
     indicators_main()
 
 
 def _fetch_dividends() -> int:
     """采集当前年度ETF分红；历史补录通过独立CLI指定年份区间。"""
-    from .fetch_dividends import main as dividends_main
+    from .DT1.fetch_dividends import main as dividends_main
 
     result: int | None = _invoke_cli("fetch_dividends", dividends_main, [])
     if type(result) is int and result != 0:
         return result
 
-    from .validate_dividends import run_quality_check
+    from .DT2.validate_dividends import run_quality_check
 
     return run_quality_check()
 
