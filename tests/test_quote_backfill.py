@@ -64,7 +64,7 @@ class QuoteBackfillTests(unittest.TestCase):
                        'SUCCESS',3,3,0)"""
         )
         self.conn.executemany(
-            "INSERT INTO quote_ingestion_records VALUES ('b1','510720',?)",
+            "INSERT INTO quote_ingestion_records VALUES ('b1','510720',?,'PASS','PENDING_CALENDAR')",
             [
                 ("2026-01-01",),
                 ("2026-01-02",),
@@ -82,6 +82,17 @@ class QuoteBackfillTests(unittest.TestCase):
         self._insert_complete_batch()
         self.conn.execute(
             "DELETE FROM quote_ingestion_records WHERE trade_date='2026-01-05'"
+        )
+        self.assertFalse(completed_chunk_exists(
+            self.conn, "510720", "20260101", "20260105"
+        ))
+
+    def test_resume_does_not_skip_chunk_with_invalid_quality_record(self) -> None:
+        self._insert_complete_batch()
+        self.conn.execute(
+            """UPDATE quote_ingestion_records
+               SET indicator_quality_status='INVALID'
+               WHERE trade_date='2026-01-05'"""
         )
         self.assertFalse(completed_chunk_exists(
             self.conn, "510720", "20260101", "20260105"
