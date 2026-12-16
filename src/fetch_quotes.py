@@ -1,8 +1,8 @@
 import argparse
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from collections.abc import Iterator, Sequence
+from datetime import datetime
+from collections.abc import Sequence
 from typing import TypeAlias, cast
 
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
