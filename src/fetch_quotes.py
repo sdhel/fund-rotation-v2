@@ -1,9 +1,8 @@
 import argparse
-import json
 import time
 from dataclasses import dataclass
-from datetime import datetime
-from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+from collections.abc import Iterator, Sequence
 from typing import TypeAlias, cast
 
 import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
@@ -96,6 +95,8 @@ def _json_safe(value: object) -> object:
 
 
 def _source_row_json(code: str, row: pd.Series) -> str:
+    import json
+
     payload = {
         "code": code,
         "source_row": {
@@ -217,12 +218,85 @@ def save_quotes(
         conn.close()
 
 
+def iter_date_chunks(start_date: str, end_date: str, chunk_days: int) -> Iterator[tuple[str, str]]:
+    """Yield inclusive, non-overlapping calendar-date chunks."""
+    if chunk_days < 1:
+        raise ValueError("chunk_days must be at least 1")
+    start = date.fromisoformat(f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}")
+    end = date.fromisoformat(f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}")
+    cursor = start
+    while cursor <= end:
+        chunk_end = min(cursor + timedelta(days=chunk_days - 1), end)
+        yield cursor.strftime("%Y%m%d"), chunk_end.strftime("%Y%m%d")
+        cursor = chunk_end + timedelta(days=1)
+
+
+def completed_chunk_exists(
+    conn: object, code: str, start_date: str, end_date: str
+) -> bool:
+    """Skip only a fully returned, rejection-free chunk with complete calendar coverage.
+
+    Calendar coverage is used to establish the expected session dates. The
+    function does not change any audit or quote rows.
+    """
+    import sqlite3
+
+    if not isinstance(conn, sqlite3.Connection):
+        raise TypeError("conn must be sqlite3.Connection")
+    start = f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"
+    end = f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}"
+    versions = conn.execute(
+        """SELECT version_id FROM exchange_calendar_versions
+           WHERE exchange='SSE' AND status='VERIFIED'
+             AND valid_from<=? AND valid_to>=?""",
+        (start, end),
+    ).fetchall()
+    if len(versions) != 1:
+        return False
+    version_id = str(versions[0][0])
+    expected_dates = {
+        str(row[0]) for row in conn.execute(
+            """SELECT calendar_date FROM exchange_calendar_days
+               WHERE version_id=? AND is_trading_day=1
+                 AND calendar_date BETWEEN ? AND ?""",
+            (version_id, start, end),
+        ).fetchall()
+    }
+    if not expected_dates:
+        return False
+
+    candidates = conn.execute(
+        """SELECT batch_id,raw_row_count,persisted_record_count,
+                  rejected_record_count,ingestion_status
+           FROM quote_ingestion_batches
+           WHERE source_id='akshare.stock_zh_a_hist_tx'
+             AND requested_start=? AND requested_end=?
+             AND ingestion_status='SUCCESS'
+           ORDER BY fetched_at DESC""",
+        (start_date, end_date),
+    ).fetchall()
+    for batch_id, raw_count, persisted_count, rejected_count, status in candidates:
+        if status != "SUCCESS" or raw_count != len(expected_dates):
+            continue
+        if persisted_count != len(expected_dates) or rejected_count != 0:
+            continue
+        rows = conn.execute(
+            """SELECT trade_date FROM quote_ingestion_records
+               WHERE batch_id=? AND code=?""",
+            (batch_id, code),
+        ).fetchall()
+        returned_dates = {str(row[0]) for row in rows}
+        if len(rows) == len(expected_dates) and returned_dates == expected_dates:
+            return True
+    return False
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史行情采集")
+    parser = argparse.ArgumentParser(description="基金轮动 V2.0 ETF历史行情分段采集")
     _ = parser.add_argument("--start", default="20260101", help="开始日期，例如20260101")
     _ = parser.add_argument(
         "--end", default=datetime.now().strftime("%Y%m%d"),
-        help="结束日期，例如20261214",
+        help="结束日期，例如20261216",
     )
     _ = parser.add_argument(
         "--sleep", type=float, default=2.0,
@@ -231,11 +305,22 @@ def main() -> None:
     _ = parser.add_argument(
         "--code", help="只采集指定ETF，例如159742；省略时采集数据库全部ETF",
     )
+    _ = parser.add_argument(
+        "--chunk-days", type=int, default=31,
+        help="每次请求覆盖的自然日天数，默认31天",
+    )
+    _ = parser.add_argument(
+        "--resume", action="store_true",
+        help="跳过已有完整成功批次；只在已审核交易日历可确定预期交易日时跳过",
+    )
     args = parser.parse_args()
 
     try:
         start, end = validate_date_range(cast(str, args.start), cast(str, args.end))
         sleep_seconds = validate_sleep(cast(float, args.sleep))
+        if args.chunk_days < 1:
+            raise ValueError("--chunk-days必须至少为1")
+        chunks = list(iter_date_chunks(start, end, args.chunk_days))
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -258,104 +343,108 @@ def main() -> None:
             raise RuntimeError("etf_master没有ETF基础资料，请先执行 python -m src.seed_etfs")
         selected_codes = available_codes
 
-    print("=" * 50)
-    print("基金轮动 V2.0 - ETF历史行情采集")
+    print("=" * 60)
+    print("基金轮动 V2.0 - ETF历史行情分段采集")
     print(f"采集标的：{', '.join(selected_codes)}")
     print(f"采集区间：{start} 至 {end}")
-    print("=" * 50)
+    print(f"分段长度：{args.chunk_days}个自然日；分段数：{len(chunks)}")
+    print(f"断点续采：{'开启' if args.resume else '关闭'}")
+    print("数据写入：daily_quotes + quote_ingestion_*审计表")
+    print("=" * 60)
 
-    total = 0
-    success = 0
-    no_data = 0
-    date_missing = 0
-    failed = 0
-    rate_limited = False
-    single_day = start == end
+    totals = {"saved": 0, "success": 0, "empty": 0, "failed": 0, "skipped": 0, "rejected": 0}
+    request_count = 0
+    stop_reason: str | None = None
 
-    for index, code in enumerate(selected_codes):
-        if index > 0:
-            time.sleep(sleep_seconds)
+    for code in selected_codes:
+        for chunk_start, chunk_end in chunks:
+            if args.resume:
+                check_conn = connect()
+                try:
+                    if completed_chunk_exists(check_conn, code, chunk_start, chunk_end):
+                        totals["skipped"] += 1
+                        print(f"[跳过] {code} {chunk_start}-{chunk_end}：已有完整成功批次。")
+                        continue
+                finally:
+                    check_conn.close()
 
-        try:
-            result = fetch_one_result(code, start, end)
-            target_date = datetime.strptime(end, "%Y%m%d").strftime("%Y-%m-%d")
-            target_missing = single_day and target_date not in {
-                record[1] for record in result.records
-            }
-            if target_missing and result.raw_row_count > 0:
-                note = f"Requested trade date {target_date} was not returned as an accepted quote."
-            elif result.raw_row_count == 0:
-                note = "Source returned an empty DataFrame."
-            else:
-                note = "Tencent/AKShare DataFrame parsed; exchange calendar remains unverified."
+            if request_count:
+                time.sleep(sleep_seconds)
+            request_count += 1
 
-            if result.records and result.rejections:
-                status = "PARTIAL"
-            elif result.records:
-                status = "SUCCESS"
-            elif result.rejections:
-                status = "PARTIAL"
-            else:
-                status = "EMPTY"
-
-            _, count = save_quotes(
-                result.records,
-                start,
-                end,
-                rejections=result.rejections,
-                raw_row_count=result.raw_row_count,
-                ingestion_status=status,
-                note=note,
-            )
-            total += count
-            if status == "EMPTY":
-                no_data += 1
-                print(f"[无数据] {code}：腾讯源返回空结果；已保存空批次审计。")
-            elif target_missing:
-                date_missing += 1
-                print(f"[日期缺失] {code}：请求日期 {target_date} 未返回有效记录；已保存审计。")
-            else:
-                success += 1
-                print(
-                    f"[成功] {code}：保存 {count} 条，拒绝 {len(result.rejections)} 条；"
-                    "交易所日历状态仍为待核验。"
-                )
-
-        except Exception as exc:
-            failed += 1
-            print(f"[失败] {code}：{type(exc).__name__}: {exc}")
             try:
-                save_quotes(
-                    [],
-                    start,
-                    end,
-                    ingestion_status="FAILED",
-                    note="Source request or parsing failed; no quote rows were persisted.",
-                    error_type=type(exc).__name__,
-                    error_message=str(exc),
-                )
-                print("[审计] 已保存失败请求批次。")
-            except Exception as audit_exc:
-                print(
-                    f"[审计失败] {code}：{type(audit_exc).__name__}: {audit_exc}"
-                )
-            if is_rate_limit_error(exc):
-                rate_limited = True
-                print("[限流] 腾讯行情源触发限流，已停止全部后续请求。")
-                print("[限流] 请等待限流解除后再重跑；等待期间不要重复调用腾讯行情接口。")
-                break
+                result = fetch_one_result(code, chunk_start, chunk_end)
+                if result.records and result.rejections:
+                    status = "PARTIAL"
+                elif result.records:
+                    status = "SUCCESS"
+                elif result.rejections:
+                    status = "PARTIAL"
+                else:
+                    status = "EMPTY"
 
-    print("=" * 50)
-    print(f"成功ETF：{success}只")
-    print(f"无数据ETF：{no_data}只")
-    print(f"目标日期缺失ETF：{date_missing}只")
-    print(f"失败ETF：{failed}只")
-    print(f"行情记录：{total}条")
-    if rate_limited:
-        print("[提示] 已写入的数据不受影响；重跑会新增审计批次并更新行情主表。")
-    if success == 0:
-        print("[警告] 本次没有ETF成功获取有效行情，请检查数据源返回和目标日期。")
-    print("行情采集结束。")
+                note = (
+                    "Tencent/AKShare DataFrame parsed; official calendar validation "
+                    "must be run separately."
+                )
+                _, count = save_quotes(
+                    result.records,
+                    chunk_start,
+                    chunk_end,
+                    rejections=result.rejections,
+                    raw_row_count=result.raw_row_count,
+                    ingestion_status=status,
+                    note=note,
+                )
+                totals["saved"] += count
+                totals["rejected"] += len(result.rejections)
+                if status == "SUCCESS":
+                    totals["success"] += 1
+                    print(f"[成功] {code} {chunk_start}-{chunk_end}：保存{count}条。")
+                elif status == "EMPTY":
+                    totals["empty"] += 1
+                    print(f"[无数据] {code} {chunk_start}-{chunk_end}：已保存EMPTY批次。")
+                else:
+                    totals["failed"] += 1
+                    print(
+                        f"[部分成功] {code} {chunk_start}-{chunk_end}："
+                        f"保存{count}条，拒绝{len(result.rejections)}条。"
+                    )
+            except Exception as exc:
+                totals["failed"] += 1
+                print(
+                    f"[失败] {code} {chunk_start}-{chunk_end}："
+                    f"{type(exc).__name__}: {exc}"
+                )
+                try:
+                    save_quotes(
+                        [],
+                        chunk_start,
+                        chunk_end,
+                        ingestion_status="FAILED",
+                        note="Source request or parsing failed; no quote rows were persisted.",
+                        error_type=type(exc).__name__,
+                        error_message=str(exc),
+                    )
+                    print("[审计] 已保存失败批次。")
+                except Exception as audit_exc:
+                    print(f"[审计失败] {type(audit_exc).__name__}: {audit_exc}")
+                if is_rate_limit_error(exc):
+                    stop_reason = "检测到腾讯行情源限流，已停止后续请求。"
+                    break
+        if stop_reason:
+            break
+
+    print("=" * 60)
+    print(f"成功批次：{totals['success']}")
+    print(f"无数据批次：{totals['empty']}")
+    print(f"失败/部分成功批次：{totals['failed']}")
+    print(f"断点跳过批次：{totals['skipped']}")
+    print(f"保存行情行数：{totals['saved']}")
+    print(f"拒绝行数：{totals['rejected']}")
+    if stop_reason:
+        print(f"[停止] {stop_reason}")
+    print("注意：采集成功不等于行情质量VALID；采集后仍须单独运行日历核验和来源审计。")
 
 
 if __name__ == "__main__":
