@@ -169,6 +169,33 @@ class TradingCalendarTests(unittest.TestCase):
         result = validate_quote_calendar(self.conn, "510720", "2026-12-11")
         self.assertEqual(result.status, "VALID")
 
+    def test_superseding_version_invalidates_prior_quote_decisions(self) -> None:
+        quote = QuoteIngestionRecord(
+            "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 1000.0, 10000.0
+        )
+        batch_id, _ = save_quote_ingestion_batch(
+            self.conn, [quote], "20261214", "20261214"
+        )
+        self._import()
+        validate_and_update_quote_audit(self.conn, "510720", "2026-12-14")
+        self._import("SSE-2026-v2", "d" * 64)
+        current = self.conn.execute(
+            """SELECT indicator_quality_status,indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(current, ("PENDING_CALENDAR", "CALENDAR_VERSION_SUPERSEDED"))
+        history = self.conn.execute(
+            """SELECT action,previous_quality_status,previous_batch_calendar_version
+               FROM exchange_calendar_audit_history"""
+        ).fetchone()
+        self.assertEqual(history, ("SUPERSEDED", "VALID", "SSE-2026-v1"))
+        batch = self.conn.execute(
+            "SELECT quality_status FROM quote_ingestion_batches WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(batch, ("PENDING_CALENDAR",))
+
     def test_calendar_day_requires_boolean_value(self) -> None:
         with self.assertRaisesRegex(ValueError, "must be bool"):
             import_official_calendar(
