@@ -64,7 +64,7 @@ def inspect_xls(label: str, url: str, session: requests.Session) -> None:
     code_col = next((c for c in frame.columns if "成份券代码" in str(c)), None)
     weight_col = next((c for c in frame.columns if "权重" in str(c)), None)
     if date_col:
-        dates = sorted(frame[date_col].dropna().astype(str).str.replace(r"\\.0$", "", regex=True).unique())
+        dates = sorted(frame[date_col].dropna().astype(str).str.replace(r"\.0$", "", regex=True).unique())
         print("文件内部日期:", dates[:10], "(distinct:", len(dates), ")")
     if code_col:
         raw_codes = pd.to_numeric(frame[code_col], errors="coerce").dropna()
@@ -91,7 +91,23 @@ def main() -> None:
     print("=" * 72)
 
     session = requests.Session()
-    session.headers.update({"User-Agent": "Mozilla/5.0 fund-rotation-v2 diagnostic"})
+    session.headers.update(
+        {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": (
+                "application/vnd.ms-excel,application/octet-stream,"
+                "application/json,text/html,*/*"
+            ),
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Referer": "https://www.csindex.com.cn/",
+            "Origin": "https://www.csindex.com.cn",
+            "Connection": "keep-alive",
+        }
+    )
 
     print("\n--- 官网详情接口 ---")
     try:
