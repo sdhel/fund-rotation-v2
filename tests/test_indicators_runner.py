@@ -7,7 +7,7 @@ from src.indicators.config_loader import load_formal_technical_config
 from src.indicators.core import OHLCBar
 from src.indicators.repository import IndicatorRun
 from src.indicators.runner import (
-    FormalTechnicalConfig, MACDConfig, TechnicalInput, calculate_etf_technical_batch,
+    FormalTechnicalConfig, MACDConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked,
 )
 
 
@@ -45,7 +45,7 @@ class RunnerTests(unittest.TestCase):
             {"ma_periods": [3], "macd": {"fast": 2, "slow": 5, "signal": 2}},
             {"source": "test-fixture"},
         )
-        observations = calculate_etf_technical_batch(TechnicalInput(
+        observations = _calculate_etf_technical_batch_unchecked(TechnicalInput(
             run, bars, refs, "cash-dividend-adjusted", config,
         ))
         first_after_gap = next(x for x in observations if x.trade_date == "2026-01-08" and x.indicator_name == "macd_delta_hist")
