@@ -224,9 +224,9 @@ def _save_attempt(
     existing = conn.execute(
         """SELECT file_hash FROM index_weight_file_audit
            WHERE index_code=? AND weight_date=? AND audit_status='SUCCESS'
-             AND file_hash IS NOT NULL
+             AND file_hash IS NOT NULL AND audit_id<>?
            ORDER BY retrieved_at DESC LIMIT 1""",
-        (INDEX_CODE, parsed.weight_date),
+        (INDEX_CODE, parsed.weight_date, audit_id),
     ).fetchone()
     if existing is not None:
         if str(existing[0]) == parsed.file_hash:
