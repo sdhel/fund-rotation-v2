@@ -1,6 +1,6 @@
-"""Read-only connectivity probe for the five planned market indices.
+"""Read-only Tencent connectivity probe for the five planned market indices.
 
-This script calls AKShare providers and prints returned coverage/columns.
+This script calls the Tencent index-history endpoint through AKShare.
 It does not connect to SQLite or write project data.
 """
 from __future__ import annotations
@@ -12,21 +12,23 @@ import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 
-def _probe(name: str, fetch: Callable[[], pd.DataFrame]) -> None:
+def _probe(name: str, symbol: str) -> None:
     print("=" * 72)
     print(name)
     try:
-        frame = fetch()
+        frame = ak.index_zh_daily_tx(
+            symbol=symbol,
+            start_date="20200101",
+            end_date="20261216",
+        )
         if frame is None or frame.empty:
             print("状态：EMPTY")
             return
         print("状态：OK")
+        print("数据源：腾讯")
         print("行数：", len(frame))
         print("字段：", list(frame.columns))
-        date_column = next(
-            (column for column in ("date", "日期", "交易日期") if column in frame.columns),
-            None,
-        )
+        date_column = "date" if "date" in frame.columns else None
         if date_column is not None:
             dates = pd.to_datetime(frame[date_column], errors="coerce").dropna()
             if not dates.empty:
@@ -41,38 +43,15 @@ def _probe(name: str, fetch: Callable[[], pd.DataFrame]) -> None:
 
 
 def main() -> None:
-    probes: list[tuple[str, Callable[[], pd.DataFrame]]] = [
-        (
-            "沪深300 | CSI 000300 | AKShare index_zh_daily_em(csi000300)",
-            lambda: ak.index_zh_daily_em(
-                symbol="csi000300", start_date="20200101", end_date="20261216"
-            ),
-        ),
-        (
-            "中证红利 | CSI 000922 | AKShare index_zh_daily_em(csi000922)",
-            lambda: ak.index_zh_daily_em(
-                symbol="csi000922", start_date="20200101", end_date="20261216"
-            ),
-        ),
-        (
-            "恒生科技 | HSTECH | AKShare index_hk_daily_sina",
-            lambda: ak.index_hk_daily_sina(symbol="HSTECH"),
-        ),
-        (
-            "科创50 | SSE 000688 | AKShare index_zh_daily_em(sh000688)",
-            lambda: ak.index_zh_daily_em(
-                symbol="sh000688", start_date="20200101", end_date="20261216"
-            ),
-        ),
-        (
-            "创业板指 | SZSE 399006 | AKShare index_zh_daily_em(sz399006)",
-            lambda: ak.index_zh_daily_em(
-                symbol="sz399006", start_date="20200101", end_date="20261216"
-            ),
-        ),
+    probes: list[tuple[str, str]] = [
+        ("沪深300 | 000300 | 腾讯代码 sh000300", "sh000300"),
+        ("中证红利 | 000922 | 腾讯代码 sh000922（待接口验证）", "sh000922"),
+        ("恒生科技 | HSTECH | 腾讯代码 hkHSTECH（待接口验证）", "hkHSTECH"),
+        ("科创50 | 000688 | 腾讯代码 sh000688", "sh000688"),
+        ("创业板指 | 399006 | 腾讯代码 sz399006", "sz399006"),
     ]
-    for index, (name, fetch) in enumerate(probes):
-        _probe(name, fetch)
+    for index, (name, symbol) in enumerate(probes):
+        _probe(name, symbol)
         if index < len(probes) - 1:
             time.sleep(2.0)
 
