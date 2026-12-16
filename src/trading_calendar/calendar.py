@@ -249,6 +249,14 @@ def _invalidate_calendar_audits(
     conn: sqlite3.Connection, version_id: str, version_name: str, action: str,
 ) -> int:
     """Snapshot prior decisions, then return affected quote audits to pending."""
+    required = {"quote_ingestion_records", "quote_ingestion_batches"}
+    present = {
+        str(row[0]) for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    if not required.issubset(present):
+        return 0
     rows = conn.execute(
         """SELECT r.batch_id,r.code,r.trade_date,r.indicator_quality_status,
                   r.indicator_quality_reason,b.calendar_version
