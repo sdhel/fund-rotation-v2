@@ -49,7 +49,7 @@ def _sample_dates(dates: Sequence[date], count: int) -> tuple[str | None, str | 
     return dates[-count].isoformat(), dates[-1].isoformat()
 
 
-def calculate_etf_technical_batch(data: TechnicalInput) -> list[IndicatorObservation]:
+def _calculate_etf_technical_batch_unchecked(data: TechnicalInput) -> list[IndicatorObservation]:
     """Calculate V3.2 technical factors for every valid ETF session.
 
     Inputs must already pass source/calendar validation and cash-dividend plus
