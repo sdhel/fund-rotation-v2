@@ -10,6 +10,7 @@ import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from .acquisition import is_rate_limit_error, validate_date_range, validate_sleep
 from .db import connect
+from .quote_backfill import completed_chunk_exists, iter_date_chunks
 from .quote_audit import (
     QuoteIngestionRecord,
     QuoteIngestionRejection,
@@ -216,79 +217,6 @@ def save_quotes(
         )
     finally:
         conn.close()
-
-
-def iter_date_chunks(start_date: str, end_date: str, chunk_days: int) -> Iterator[tuple[str, str]]:
-    """Yield inclusive, non-overlapping calendar-date chunks."""
-    if chunk_days < 1:
-        raise ValueError("chunk_days must be at least 1")
-    start = date.fromisoformat(f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}")
-    end = date.fromisoformat(f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}")
-    cursor = start
-    while cursor <= end:
-        chunk_end = min(cursor + timedelta(days=chunk_days - 1), end)
-        yield cursor.strftime("%Y%m%d"), chunk_end.strftime("%Y%m%d")
-        cursor = chunk_end + timedelta(days=1)
-
-
-def completed_chunk_exists(
-    conn: object, code: str, start_date: str, end_date: str
-) -> bool:
-    """Skip only a fully returned, rejection-free chunk with complete calendar coverage.
-
-    Calendar coverage is used to establish the expected session dates. The
-    function does not change any audit or quote rows.
-    """
-    import sqlite3
-
-    if not isinstance(conn, sqlite3.Connection):
-        raise TypeError("conn must be sqlite3.Connection")
-    start = f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"
-    end = f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}"
-    versions = conn.execute(
-        """SELECT version_id FROM exchange_calendar_versions
-           WHERE exchange='SSE' AND status='VERIFIED'
-             AND valid_from<=? AND valid_to>=?""",
-        (start, end),
-    ).fetchall()
-    if len(versions) != 1:
-        return False
-    version_id = str(versions[0][0])
-    expected_dates = {
-        str(row[0]) for row in conn.execute(
-            """SELECT calendar_date FROM exchange_calendar_days
-               WHERE version_id=? AND is_trading_day=1
-                 AND calendar_date BETWEEN ? AND ?""",
-            (version_id, start, end),
-        ).fetchall()
-    }
-    if not expected_dates:
-        return False
-
-    candidates = conn.execute(
-        """SELECT batch_id,raw_row_count,persisted_record_count,
-                  rejected_record_count,ingestion_status
-           FROM quote_ingestion_batches
-           WHERE source_id='akshare.stock_zh_a_hist_tx'
-             AND requested_start=? AND requested_end=?
-             AND ingestion_status='SUCCESS'
-           ORDER BY fetched_at DESC""",
-        (start_date, end_date),
-    ).fetchall()
-    for batch_id, raw_count, persisted_count, rejected_count, status in candidates:
-        if status != "SUCCESS" or raw_count != len(expected_dates):
-            continue
-        if persisted_count != len(expected_dates) or rejected_count != 0:
-            continue
-        rows = conn.execute(
-            """SELECT trade_date FROM quote_ingestion_records
-               WHERE batch_id=? AND code=?""",
-            (batch_id, code),
-        ).fetchall()
-        returned_dates = {str(row[0]) for row in rows}
-        if len(rows) == len(expected_dates) and returned_dates == expected_dates:
-            return True
-    return False
 
 
 def main() -> None:
