@@ -10,6 +10,7 @@ from ..db import connect
 from .calendar import (
     import_official_calendar,
     initialize_trading_calendar_schema,
+    revoke_calendar_version,
     validate_and_update_quote_audit,
 )
 
@@ -55,6 +56,12 @@ def main() -> None:
     validator.add_argument("--code", required=True)
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
 
+    revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
+    revoker.add_argument("--exchange", choices=("SSE", "SZSE"), required=True)
+    revoker.add_argument("--version", required=True)
+    revoker.add_argument("--revoked-by", required=True)
+    revoker.add_argument("--reason", required=True)
+
     args = parser.parse_args()
     conn = connect()
     try:
@@ -77,10 +84,17 @@ def main() -> None:
             )
             print(f"[成功] 日历版本已导入：{version_id}")
             print(f"[状态] {'VERIFIED' if args.verified_by else 'PENDING_REVIEW'}")
-        else:
+        elif args.command == "validate":
             result = validate_and_update_quote_audit(conn, args.code, args.date)
             print(f"ETF：{args.code} | 日期：{args.date} | 市场：{result.exchange}")
             print(f"状态：{result.status} | 原因：{result.reason} | 日历版本：{result.version_name}")
+        else:
+            affected = revoke_calendar_version(
+                conn, exchange=args.exchange, version_name=args.version,
+                revoked_by=args.revoked_by, revocation_note=args.reason,
+            )
+            print(f"[完成] 已撤销 {args.exchange} 日历版本 {args.version}")
+            print(f"[回退] {affected} 条行情审计记录已回退为 PENDING_CALENDAR")
     finally:
         conn.close()
 
