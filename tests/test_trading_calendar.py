@@ -202,6 +202,9 @@ class TradingCalendarTests(unittest.TestCase):
             "INSERT INTO etf_master(code,category,status,exchange) VALUES(?,?,?,?)",
             ("159742", "technology", "confirmed_holding", "SZSE"),
         )
+        # End the setup write transaction before the calendar importer starts
+        # its own explicit transaction.
+        self.conn.commit()
         self._import()
         result = validate_quote_calendar(self.conn, "159742", "2026-12-14")
         self.assertEqual(result.status, "VALID")
