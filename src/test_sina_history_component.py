@@ -73,7 +73,7 @@ def main() -> None:
     print("实际解析记录数：", len(frame))
 
     frame["品种代码"] = (
-        frame["品种代码"].astype(str).str.extract(r"(\\d{1,6})", expand=False)
+        frame["品种代码"].astype(str).str.extract(r"(\d{1,6})", expand=False)
     )
     frame["品种代码"] = frame["品种代码"].str.zfill(6)
     frame["纳入日期"] = pd.to_datetime(
@@ -84,14 +84,9 @@ def main() -> None:
     )
 
     invalid_code = frame["品种代码"].isna() | (
-        ~frame["品种代码"].str.fullmatch(r"\\d{6}", na=False)
+        ~frame["品种代码"].str.fullmatch(r"\d{6}", na=False)
     )
     invalid_in_date = frame["纳入日期"].isna()
-    invalid_out_date = (
-        frame["剔除日期"].isna()
-        & frame["剔除日期"].notna()
-    )
-
     print("代码无效行数：", int(invalid_code.sum()))
     print("纳入日期无效行数：", int(invalid_in_date.sum()))
     print("剔除日期为空行数（可能代表当前仍在指数内）：",
@@ -117,12 +112,12 @@ def main() -> None:
     print("与2020-01-01及以后区间有关的记录数：", len(target))
     print("2020—2026纳入记录数：", int(
         frame["纳入日期"].between(
-            "2020-01-01", "2026-12-31", inclusive="both"
+            pd.Timestamp("2020-01-01"), pd.Timestamp("2026-12-31"), inclusive="both"
         ).sum()
     ))
     print("2020—2026剔除记录数：", int(
         frame["剔除日期"].between(
-            "2020-01-01", "2026-12-31", inclusive="both"
+            pd.Timestamp("2020-01-01"), pd.Timestamp("2026-12-31"), inclusive="both"
         ).sum()
     ))
 
