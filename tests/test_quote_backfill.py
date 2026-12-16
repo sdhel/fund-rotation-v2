@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
-from src.fetch_quotes import completed_chunk_exists, iter_date_chunks
+from src.quote_backfill import completed_chunk_exists, iter_date_chunks
 
 
 class QuoteBackfillTests(unittest.TestCase):
