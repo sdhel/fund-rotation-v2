@@ -290,8 +290,11 @@ def collect_latest_weight_snapshot(
         content_type = detail.headers.get("Content-Type", "")
         detail.raise_for_status()
         payload = detail.json()
-        weight_items = payload.get("data", {}).get("样本权重", [])
-        if not weight_items or not isinstance(weight_items, list):
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            raise ValueError("official detail response data field is missing or invalid")
+        weight_items = data.get("样本权重", [])
+        if not isinstance(weight_items, list) or not weight_items:
             raise ValueError("official detail response has no data.样本权重 item")
         source_url = weight_items[0].get("filePath")
         if not isinstance(source_url, str) or not source_url.startswith("https://"):
