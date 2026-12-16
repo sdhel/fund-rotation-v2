@@ -123,6 +123,29 @@ class TradingCalendarTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(batch, ("SSE-2026-v1", "CALENDAR_VERIFIED"))
 
+    def test_calendar_validation_does_not_overwrite_invalid_ohlcv_quality(self) -> None:
+        quote = QuoteIngestionRecord(
+            "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 0.0, 0.0
+        )
+        batch_id, _ = save_quote_ingestion_batch(
+            self.conn, [quote], "20261214", "20261214"
+        )
+        self._import()
+        result = validate_and_update_quote_audit(self.conn, "510720", "2026-12-14")
+        self.assertEqual(result.status, "VALID")
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status,indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "ZERO_TRADE_VOLUME"))
+        batch = self.conn.execute(
+            """SELECT quality_status FROM quote_ingestion_batches
+               WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(batch, ("PENDING_CALENDAR",))
+
     def test_non_trading_date_is_invalid(self) -> None:
         self._import()
         result = validate_quote_calendar(self.conn, "510720", "2026-12-13")
