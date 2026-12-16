@@ -1,4 +1,4 @@
-"""Versioned official SSE/SZSE trading-calendar storage and quote validation."""
+"""Versioned single-source A-share trading-calendar storage and quote validation."""
 from __future__ import annotations
 
 import hashlib
@@ -13,6 +13,9 @@ EXCHANGE_HOSTS = {
     "SZSE": ("szse.cn",),
 }
 CALENDAR_STATUSES = {"PENDING_REVIEW", "VERIFIED", "SUPERSEDED", "REVOKED"}
+
+# One SSE-published calendar is used as the project-wide A-share session calendar.
+PROJECT_CALENDAR_SOURCE = "SSE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,19 +343,21 @@ def validate_quote_calendar(
     ).fetchone()
     if row is None or row[0] not in EXCHANGE_HOSTS:
         return CalendarValidation("PENDING_CALENDAR", "ETF_EXCHANGE_NOT_CONFIGURED", None, None)
-    exchange = str(row[0])
+    # Keep the ETF's actual exchange mapping as master data, but use one
+    # project-wide calendar sourced from the SSE official 2026 schedule.
+    calendar_source = PROJECT_CALENDAR_SOURCE
     versions = conn.execute(
         """SELECT version_id,version_name
            FROM exchange_calendar_versions
            WHERE exchange=? AND status='VERIFIED'
              AND valid_from<=? AND valid_to>=?
            ORDER BY imported_at DESC""",
-        (exchange, trade_date, trade_date),
+        (calendar_source, trade_date, trade_date),
     ).fetchall()
     if not versions:
-        return CalendarValidation("PENDING_CALENDAR", "OFFICIAL_CALENDAR_NOT_AVAILABLE", exchange, None)
+        return CalendarValidation("PENDING_CALENDAR", "OFFICIAL_CALENDAR_NOT_AVAILABLE", calendar_source, None)
     if len(versions) != 1:
-        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_VERSION_AMBIGUOUS", exchange, None)
+        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_VERSION_AMBIGUOUS", calendar_source, None)
 
     version_id, version_name = str(versions[0][0]), str(versions[0][1])
     day = conn.execute(
@@ -361,10 +366,10 @@ def validate_quote_calendar(
         (version_id, trade_date),
     ).fetchone()
     if day is None:
-        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_DATE_MISSING", exchange, version_name)
+        return CalendarValidation("PENDING_CALENDAR", "CALENDAR_DATE_MISSING", calendar_source, version_name)
     if int(day[0]) == 0:
-        return CalendarValidation("INVALID", "DATE_NOT_EXCHANGE_TRADING_DAY", exchange, version_name)
-    return CalendarValidation("VALID", None, exchange, version_name)
+        return CalendarValidation("INVALID", "DATE_NOT_EXCHANGE_TRADING_DAY", calendar_source, version_name)
+    return CalendarValidation("VALID", None, calendar_source, version_name)
 
 
 def validate_and_update_quote_audit(
