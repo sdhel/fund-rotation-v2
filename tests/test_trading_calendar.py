@@ -196,6 +196,18 @@ class TradingCalendarTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(batch, ("PENDING_CALENDAR",))
 
+
+    def test_szse_etf_uses_the_single_sse_project_calendar(self) -> None:
+        self.conn.execute(
+            "INSERT INTO etf_master(code,category,status,exchange) VALUES(?,?,?,?)",
+            ("159742", "technology", "confirmed_holding", "SZSE"),
+        )
+        self._import()
+        result = validate_quote_calendar(self.conn, "159742", "2026-12-14")
+        self.assertEqual(result.status, "VALID")
+        self.assertEqual(result.exchange, "SSE")
+        self.assertEqual(result.version_name, "SSE-2026-v1")
+
     def test_calendar_day_requires_boolean_value(self) -> None:
         with self.assertRaisesRegex(ValueError, "must be bool"):
             import_official_calendar(
