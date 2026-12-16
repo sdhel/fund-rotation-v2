@@ -116,7 +116,8 @@ def calculate_etf_technical_batch_from_db(
         session = date.fromisoformat(str(trade_date))
         source_ref = _verified_source_ref(conn, str(code), str(trade_date), tuple(row))
         calendar = validate_quote_calendar(conn, str(code), str(trade_date))
-        is_exchange_session = calendar.status != "INVALID" or calendar.reason != "DATE_NOT_EXCHANGE_TRADING_DAY"
+        # Only an explicitly verified exchange-calendar session is a trading day.
+        is_exchange_session = calendar.status == "VALID"
         bars.append(OHLCBar(
             session=session,
             open=values[0], high=values[1], low=values[2], close=values[3],

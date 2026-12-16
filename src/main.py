@@ -208,9 +208,13 @@ def _validate_nav_quality() -> int:
 
 
 def _calculate_technical_indicators() -> None:
-    from .DT3.calculate_indicators import main as indicators_main
-
-    indicators_main()
+    """Fail closed until the verified V3.2 adjustment and persistence pipeline is wired."""
+    raise NotImplementedError(
+        "V3.2 formal indicator pipeline is not yet production-ready: verified "
+        "cash-dividend/share-change adjustment and audited persistence must be "
+        "completed first. The legacy calculate_indicators.py path is disabled "
+        "to prevent unadjusted quotes from being written as formal indicators."
+    )
 
 
 def _fetch_dividends() -> int:
