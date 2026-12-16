@@ -75,11 +75,20 @@ def completed_chunk_exists(
         if persisted_count != len(expected_dates) or rejected_count != 0:
             continue
         rows = conn.execute(
-            """SELECT trade_date FROM quote_ingestion_records
+            """SELECT trade_date,ingestion_validation,indicator_quality_status
+               FROM quote_ingestion_records
                WHERE batch_id=? AND code=?""",
             (batch_id, code),
         ).fetchall()
         returned_dates = {str(row[0]) for row in rows}
-        if len(rows) == len(expected_dates) and returned_dates == expected_dates:
+        rows_are_usable = all(
+            row[1] == "PASS" and row[2] in {"PENDING_CALENDAR", "VALID"}
+            for row in rows
+        )
+        if (
+            len(rows) == len(expected_dates)
+            and returned_dates == expected_dates
+            and rows_are_usable
+        ):
             return True
     return False
