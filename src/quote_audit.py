@@ -193,14 +193,32 @@ def save_quote_ingestion_batch(
         seen.add(key)
         row_json = _canonical_row(record)
         fingerprint = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
-        quality_status, quality_reason = _quality_decision(record)
+        existing = conn.execute(
+            """SELECT open,high,low,close,volume,amount
+               FROM daily_quotes WHERE code=? AND trade_date=?""",
+            key,
+        ).fetchone()
+        incoming_values = (
+            record.open, record.high, record.low, record.close,
+            record.volume, record.amount,
+        )
+        if existing is not None and any(
+            (left is None) != (right is None)
+            or (left is not None and right is not None and float(left) != float(right))
+            for left, right in zip(existing, incoming_values)
+        ):
+            quality_status = "INVALID"
+            quality_reason = "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"
+        else:
+            quality_status, quality_reason = _quality_decision(record)
+            if existing is None:
+                quote_rows.append((
+                    record.code, record.trade_date, record.open, record.high,
+                    record.low, record.close, record.volume, record.amount,
+                ))
         rows.append((
             batch_id, record.code, record.trade_date, fingerprint, row_json,
             "PASS", quality_status, quality_reason, fetched_at,
-        ))
-        quote_rows.append((
-            record.code, record.trade_date, record.open, record.high, record.low,
-            record.close, record.volume, record.amount,
         ))
 
     rejected_keys = [item.source_row_index for item in rejections]
@@ -256,9 +274,7 @@ def save_quote_ingestion_batch(
                 """INSERT INTO daily_quotes
                 (code,trade_date,open,high,low,close,volume,amount)
                 VALUES (?,?,?,?,?,?,?,?)
-                ON CONFLICT(code,trade_date) DO UPDATE SET
-                    open=excluded.open, high=excluded.high, low=excluded.low,
-                    close=excluded.close, volume=excluded.volume, amount=excluded.amount""",
+                ON CONFLICT(code,trade_date) DO NOTHING""",
                 quote_rows,
             )
         if rows:
