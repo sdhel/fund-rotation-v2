@@ -23,25 +23,44 @@ REQUIRED_COLUMNS: Final[set[str]] = {
 }
 
 
-def normalize_columns(frame: pd.DataFrame) -> pd.DataFrame:
-    """清理HTML表格列名。"""
-    result = frame.copy()
-    result.columns = [
-        str(column).replace("\\n", "").replace(" ", "").strip()
-        for column in result.columns
-    ]
-    return result
+def normalize_cell(value: object) -> str:
+    """清理HTML单元格文本，兼容换行和空白字符。"""
+    if pd.isna(value):
+        return ""
+    return "".join(str(value).replace("\\xa0", " ").split())
 
 
 def find_history_table(html: str) -> pd.DataFrame:
-    """从HTML中定位包含四个历史成分字段的表格。"""
-    tables = pd.read_html(StringIO(html))
+    """定位历史成分表；兼容标题行导致的多级/错位表头。"""
+    # 新浪页面的表格顶部可能先出现“历史成分”标题行。
+    # 默认 header=0 会把标题行误当作列名，因此必须保留所有行自行识别表头。
+    tables = pd.read_html(StringIO(html), header=None)
+    required = {normalize_cell(column) for column in REQUIRED_COLUMNS}
+
     for table in tables:
-        normalized = normalize_columns(table)
-        if REQUIRED_COLUMNS.issubset(set(normalized.columns)):
-            return normalized.loc[:, [
-                "品种代码", "品种名称", "纳入日期", "剔除日期"
-            ]].copy()
+        for row_index in range(len(table)):
+            values = [normalize_cell(value) for value in table.iloc[row_index].tolist()]
+            positions = {
+                name: values.index(name)
+                for name in required
+                if name in values
+            }
+            if set(positions) != required:
+                continue
+
+            ordered_columns = ["品种代码", "品种名称", "纳入日期", "剔除日期"]
+            selected_positions = [positions[name] for name in ordered_columns]
+            data = table.iloc[row_index + 1 :, selected_positions].copy()
+            data.columns = ordered_columns
+            data = data.dropna(how="all")
+            # 去掉表尾重复表头、空白行及导航文字行。
+            data = data[
+                data["品种代码"].map(normalize_cell).ne("")
+                & data["纳入日期"].map(normalize_cell).ne("")
+            ].copy()
+            if not data.empty:
+                return data.reset_index(drop=True)
+
     raise RuntimeError(
         "未找到包含品种代码、品种名称、纳入日期、剔除日期的历史成分表；"
         f"页面共解析出 {len(tables)} 张表。"
