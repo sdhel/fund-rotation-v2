@@ -12,7 +12,7 @@ import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from .acquisition import DEFAULT_SLEEP_SECONDS, is_rate_limit_error, validate_sleep
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 SOURCE: str = "akshare.fund_fh_em"
 REQUIRED_COLUMNS: list[str] = [
@@ -179,7 +179,7 @@ def main() -> int:
         parser.error(str(exc))
 
     # 即使主流程未启用通用初始化开关，也先执行幂等迁移，确保旧库具备payment_date列。
-    from src.DT0.init_db import initialize_db
+    from src.DT0.dt0_2_init_db import initialize_db
 
     initialize_db()
     etf_codes: set[str] = set(load_etf_codes())

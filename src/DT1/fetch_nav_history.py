@@ -12,7 +12,7 @@ import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from .acquisition import DEFAULT_SLEEP_SECONDS, is_rate_limit_error, validate_date_range, validate_sleep
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 SOURCE: str = "akshare.fund_exchange_nav_hist_em"
 

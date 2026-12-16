@@ -1,7 +1,7 @@
 import json
 from typing import TypedDict, cast
 
-from src.DT0.db import connect, ROOT
+from src.DT0.dt0_1_db import connect, ROOT
 
 CONFIG_PATH = ROOT / "config" / "etfs.json"
 

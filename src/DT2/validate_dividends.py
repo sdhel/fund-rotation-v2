@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import cast
 
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 
 def run_quality_check(codes: Sequence[str] | None = None) -> int:

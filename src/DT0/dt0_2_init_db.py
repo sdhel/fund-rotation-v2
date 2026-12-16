@@ -1,6 +1,6 @@
 """初始化基金轮动 V2.0 数据库表结构与索引。"""
 
-from .db import connect
+from .dt0_1_db import connect
 from src.DT1.DT1_3_quote_audit import initialize_quote_audit_schema
 from src.DT2.DT2_2_trading_calendar.calendar import initialize_trading_calendar_schema
 from src.DT1.index_weights import initialize_index_weight_schema

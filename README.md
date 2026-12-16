@@ -7,7 +7,7 @@ Python ETF量化分析系统。当前已实现行情/净值/分红采集、数�
 ```text
 src/
 ├── main.py                 # 唯一系统主入口
-├── DT0/                    # 数据库路径、连接与初始化协调
+├── DT0/                    # dt0_1数据库连接、dt0_2数据库初始化协调
 ├── DT1/                    # 行情、净值、分红及指数数据采集
 ├── DT2/                    # 交易日历、数据评审与质量检查
 ├── DT3/                    # 指标计算
@@ -33,7 +33,7 @@ pip install -r requirements.txt
 ## 数据库初始化
 
 ```bash
-python -m src.DT0.init_db
+python -m src.DT0.dt0_2_init_db
 ```
 
 数据库路径可通过 `FUND_ROTATION_DB_PATH` 指定。测试环境必须显式使用测试数据库，禁止将测试命令指向生产数据库。

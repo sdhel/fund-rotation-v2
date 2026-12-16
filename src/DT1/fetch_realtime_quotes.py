@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from .acquisition import is_rate_limit_error, validate_sleep
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 TX_URL: str = "https://qt.gtimg.cn/q="
 DEFAULT_TIMEOUT: float = 15.0

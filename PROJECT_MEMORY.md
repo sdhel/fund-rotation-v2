@@ -56,7 +56,7 @@ src/
 - `src/test/` 集中保存测试。这里既有 unittest 测试，也有需单独执行的联网诊断脚本；不要假设 unittest discover 会执行纯诊断脚本的 main。
 - 迁移后统一使用新导入路径和模块启动方式，例如：
   - `python -m src.main`
-  - `python -m src.DT0.init_db`
+  - `python -m src.DT0.dt0_2_init_db`
   - `python -m src.DT1.fetch_nav_history`
   - `python -m src.DT2.validate_nav`
   - `python -m src.DT1.DT1_1_fetch_quotes`
@@ -84,7 +84,7 @@ DT0 是 DT1—DT7 共用的数据库基础层，负责数据库路径解析、�
 - GitHub Actions工作流改为编译 `src`，并从 `src/test` 发现和执行相关测试。
 
 重组后的关键模块示例：
-- `src/DT0/db.py`、`src/DT0/init_db.py`
+- `src/DT0/dt0_1_db.py`、`src/DT0/dt0_2_init_db.py`
 - `src/DT1/DT1_1_fetch_quotes.py`、`src/DT1/DT1_3_quote_audit.py`
 - `src/DT1/fetch_nav_history.py`、`src/DT1/fetch_dividends.py`、`src/DT1/fetch_index_weights.py`
 - `src/DT2/DT2_2_trading_calendar/`、`src/DT2/validate_nav.py`、`src/DT2/validate_dividends.py`
@@ -95,7 +95,9 @@ DT0 是 DT1—DT7 共用的数据库基础层，负责数据库路径解析、�
 - `Doc/程序开发规范.md` 已移动到 `doc/程序开发规范.md`。
 - `Doc/install.md` 已移动到 `doc/install.md`。
 - `Doc/设计说明.md` 已移动到 `doc/设计说明.md`；根目录原有独立的 `设计说明.md` 保留，不要误删或混淆。
-- 新增 `doc/细分0_数据库初始化/细分0.1 数据库结构与初始化设计.md`。
+- 原单份细分0.1设计已拆分为两份并与程序一一对应：
+  - `doc/细分0_数据库初始化/细分0.1 数据库路径与连接设计.md` ↔ `src/DT0/dt0_1_db.py`。
+  - `doc/细分0_数据库初始化/细分0.2 数据库结构初始化设计.md` ↔ `src/DT0/dt0_2_init_db.py`。
 - `doc/README.md` 已补充细分0，并说明DT0与业务模块的表结构职责边界。
 - 历史 `Doc/` 下其他旧文档仍可能存在，未全面迁移/删除前不要假设整个旧目录已清空。
 
@@ -182,7 +184,7 @@ git pull --ff-only
 
 1. Source服务器拉取最新main，确认HEAD为本记忆文件提交对应版本；核对 `src/` 和 `doc/` 目录。
 2. 在Source环境运行 `python -m compileall -q src`，再按测试范围执行 `python -m unittest discover -s src/test -p "test_*.py" -v`；核实联网诊断脚本没有被误执行。
-3. 复核 `src/DT0/db.py` 的项目根目录定位是否采用新目录层级（通常需基于 `Path(__file__).resolve().parents[2]`），以及 `init_db.py` 的导入路径。
+3. 复核 `src/DT0/dt0_1_db.py` 的项目根目录定位是否采用新目录层级（通常需基于 `Path(__file__).resolve().parents[2]`），以及 `init_db.py` 的导入路径。
 4. 复核业务表DDL是否仍集中在DT0；若仍集中，后续按细分0.1设计逐步让业务模块定义自己的表结构初始化函数，由DT0协调，不进行未经确认的大规模Schema重构。
 5. 对中证红利权重采集审计批次 `bc7cc4b7-465c-48c8-bf87-2a745f44b318` 做只读SQL核验；继续遵守官方访问拒绝即停止、不重试、不绕过的约束。
 6. 完善官网浏览器下载文件的离线导入验收流程；在其通过前，不将指数权重用于加权广度、评分或交易信号。
@@ -204,7 +206,7 @@ git pull --ff-only
 
 ## 2026-12-16 指标安全闸门修复
 - GitHub main 新提交：`7e23b3b72e3490fb97a8014ca9d7ab980385ef99`（fix: fail closed on unverified indicator inputs）。
-- `src/DT0/init_db.py` 已纳入 `initialize_v32_schema(conn)`，由DT0协调初始化V3.2审计表。
+- `src/DT0/dt0_2_init_db.py` 已纳入 `initialize_v32_schema(conn)`，由DT0协调初始化V3.2审计表。
 - `verified_runner.py` 仅将交易日历状态为 `VALID` 的日期视为交易日；INVALID/PENDING均不放行。
 - `src/main.py` 的技术指标阶段已暂时禁止调用旧版 `calculate_indicators.py`，在复权与V3.2审计保存链路完成前明确失败关闭。
 - 当前提交未实现分红/份额变动事件数据库读取及复权调用，也未接通V3.2正式结果保存；Source服务器测试和生产部署均未完成。
@@ -232,3 +234,11 @@ git pull --ff-only
 - `005112d6c8246beea8cc33749a1ac8c251286589`的GitHub Actions运行中，编译、指标专用测试、交易日历、行情审计和行情补采步骤通过。
 - 最后的全量测试步骤运行86项测试时有18个模块导入错误，日志证实原因为工作流未安装项目依赖，缺少`akshare`和`pandas`，不是已执行指标专用测试的失败。
 - 已修改`.github/workflows/indicator-v32-tests.yml`，新增安装`requirements.txt`步骤；新提交的CI结果待确认。
+
+
+## 2026-12-17 DT0文档与程序编号一一对应
+- 用户明确要求同一份细分设计不能覆盖多个程序；细分0拆分为细分0.1和细分0.2。
+- 细分0.1《数据库路径与连接设计》唯一对应 `src/DT0/dt0_1_db.py`。
+- 细分0.2《数据库结构初始化设计》唯一对应 `src/DT0/dt0_2_init_db.py`。
+- 所有业务模块和主入口的DT0导入路径统一调整为新文件名；初始化命令统一为 `python -m src.DT0.dt0_2_init_db`。
+- 本次仅调整文件拆分、编号、导入引用及文档目录；数据库逻辑保持不变。Source验证尚待执行，生产目录保持不动。

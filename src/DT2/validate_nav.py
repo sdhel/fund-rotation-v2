@@ -10,7 +10,7 @@ import sys
 from datetime import date
 from typing import TypedDict, cast
 
-from src.DT0.db import DB_PATH
+from src.DT0.dt0_1_db import DB_PATH
 
 class NavSummary(TypedDict):
     code: str

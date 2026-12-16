@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from typing import TypedDict, cast
 
 from .DT1.acquisition import validate_date_range
-from .DT0.db import ROOT
+from .DT0.dt0_1_db import ROOT
 
 
 class ExecutionConfig(TypedDict):
@@ -139,7 +139,7 @@ def _run_stage(
 
 
 def _init_database() -> None:
-    from .DT0.init_db import initialize_db
+    from .DT0.dt0_2_init_db import initialize_db
 
     initialize_db()
     print("[成功] 数据库表结构初始化完成。")

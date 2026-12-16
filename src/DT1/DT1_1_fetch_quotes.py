@@ -9,7 +9,7 @@ import akshare as ak  # pyright: ignore[reportMissingTypeStubs]
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from .acquisition import is_rate_limit_error, validate_date_range, validate_sleep
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 from .quote_backfill import completed_chunk_exists, iter_date_chunks
 from .DT1_3_quote_audit import (
     QuoteIngestionRecord,
