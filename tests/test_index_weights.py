@@ -51,6 +51,18 @@ class IndexWeightPersistenceTests(unittest.TestCase):
             parsed=parsed,
         )
 
+
+    def test_schema_initialization_is_idempotent(self) -> None:
+        initialize_index_weight_schema(self.conn)
+        initialize_index_weight_schema(self.conn)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                "AND name IN ('index_weight_file_audit','index_constituent_weights')"
+            ).fetchone()[0],
+            2,
+        )
+
     def test_first_verified_snapshot_is_saved_once(self) -> None:
         rows = (("000001", "平安银行", 40.0), ("000002", "万科A", 60.0))
         self.save("a1", self.parsed("hash-a", rows), "00")
