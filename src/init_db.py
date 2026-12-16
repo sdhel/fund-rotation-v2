@@ -3,6 +3,7 @@
 from .db import connect
 from .quote_audit import initialize_quote_audit_schema
 from .trading_calendar.calendar import initialize_trading_calendar_schema
+from .index_weights import initialize_index_weight_schema
 
 SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS etf_master (
@@ -125,6 +126,7 @@ def initialize_db() -> None:
         """)
         initialize_quote_audit_schema(conn)
         initialize_trading_calendar_schema(conn)
+        initialize_index_weight_schema(conn)
         conn.commit()
     except Exception:
         conn.rollback()
