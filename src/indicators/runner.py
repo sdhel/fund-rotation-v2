@@ -69,9 +69,9 @@ def calculate_etf_technical_batch(data: TechnicalInput) -> list[IndicatorObserva
         if len(periods) != len(set(periods)) or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in periods):
             raise ValueError(f"{name} must contain unique positive integers")
     quality = validate_ohlcv_sessions(data.bars, "ETF")
-    for bar in data.bars:
-        if not data.source_refs.get(bar.session):
-            raise ValueError(f"missing auditable source reference for {bar.session.isoformat()}")
+    for i, item in enumerate(quality):
+        if item.valid and not data.source_refs.get(data.bars[i].session):
+            raise ValueError(f"missing auditable source reference for {data.bars[i].session.isoformat()}")
     valid_indices = [i for i, item in enumerate(quality) if item.valid]
     if not valid_indices:
         raise ValueError("no valid ETF trading sessions")
