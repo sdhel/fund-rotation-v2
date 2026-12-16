@@ -39,6 +39,9 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
             imported_at TEXT NOT NULL,
             verified_by TEXT,
             verification_note TEXT,
+            revoked_by TEXT,
+            revocation_note TEXT,
+            revoked_at TEXT,
             status TEXT NOT NULL CHECK (
                 status IN ('PENDING_REVIEW','VERIFIED','SUPERSEDED','REVOKED')
             ),
@@ -73,6 +76,17 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    version_columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(exchange_calendar_versions)").fetchall()
+    }
+    for column, definition in (
+        ("revoked_by", "TEXT"),
+        ("revocation_note", "TEXT"),
+        ("revoked_at", "TEXT"),
+    ):
+        if column not in version_columns:
+            conn.execute(f"ALTER TABLE exchange_calendar_versions ADD COLUMN {column} {definition}")
+
     columns = {
         str(row[1]) for row in conn.execute("PRAGMA table_info(etf_master)").fetchall()
     }
@@ -298,9 +312,10 @@ def revoke_calendar_version(
         affected = _invalidate_calendar_audits(conn, version_id, version_name, "REVOKED")
         conn.execute(
             """UPDATE exchange_calendar_versions
-               SET status='REVOKED',verified_by=?,verification_note=?
+               SET status='REVOKED',revoked_by=?,revocation_note=?,revoked_at=?
                WHERE version_id=?""",
-            (revoked_by.strip(), revocation_note.strip(), version_id),
+            (revoked_by.strip(), revocation_note.strip(),
+             datetime.now(timezone.utc).isoformat(), version_id),
         )
         conn.commit()
     except Exception:
