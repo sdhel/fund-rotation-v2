@@ -31,7 +31,7 @@ def normalize_cell(value: object) -> str:
     """清理HTML单元格文本，兼容换行和空白字符。"""
     if pd.isna(value):
         return ""
-    return "".join(str(value).replace("\\xa0", " ").split())
+    return "".join(str(value).replace("\xa0", " ").split())
 
 
 def find_history_table(html: str) -> pd.DataFrame:
@@ -128,7 +128,7 @@ def main() -> None:
 
     history_html, history_status, history_url = fetch_html(HISTORY_URL)
     frame = find_history_table(history_html)
-    print("\\n===== 一、历史成分页面 =====")
+    print("\n===== 一、历史成分页面 =====")
     print("页面URL：", history_url)
     print("HTTP状态：", history_status)
     print("实际解析记录数：", len(frame))
