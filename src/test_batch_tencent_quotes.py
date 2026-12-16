@@ -16,8 +16,6 @@ import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 CANDIDATES: list[tuple[str, str]] = [
     ("A股全市场腾讯批量行情", "stock_zh_a_spot_tx"),
     ("港股全市场腾讯批量行情", "stock_hk_spot_tx"),
-    ("A股腾讯批量行情（备用命名）", "stock_zh_a_spot"),
-    ("港股腾讯批量行情（备用命名）", "stock_hk_spot"),
 ]
 
 REQUIRED_FIELDS = ("代码", "名称", "最新价", "涨跌幅", "昨收")
