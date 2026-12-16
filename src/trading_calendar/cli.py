@@ -12,6 +12,7 @@ from .calendar import (
     initialize_trading_calendar_schema,
     revoke_calendar_version,
     validate_and_update_quote_audit,
+    verify_calendar_version,
 )
 
 
