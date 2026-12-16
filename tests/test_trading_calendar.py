@@ -10,6 +10,7 @@ from src.trading_calendar.calendar import (
     initialize_trading_calendar_schema,
     validate_and_update_quote_audit,
     validate_quote_calendar,
+    verify_calendar_version,
 )
 
 
