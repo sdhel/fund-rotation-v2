@@ -109,7 +109,7 @@ def find_latest_table(html: str) -> pd.DataFrame:
             data.columns = columns
             data = data.dropna(how="all")
             data = data[
-                data["品种代码"].map(normalize_cell).str.fullmatch(r"\\d{1,6}")
+                data["品种代码"].map(normalize_cell).str.fullmatch(r"\d{1,6}")
                 & data["纳入日期"].map(normalize_cell).ne("")
             ].copy()
             if not data.empty:
