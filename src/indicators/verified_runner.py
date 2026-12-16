@@ -9,7 +9,7 @@ from typing import Mapping
 
 from .core import OHLCBar
 from .repository import IndicatorObservation, IndicatorRun
-from .runner import FormalTechnicalConfig, TechnicalInput, calculate_etf_technical_batch
+from .runner import FormalTechnicalConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked
 from ..trading_calendar.calendar import validate_quote_calendar
 
 
@@ -129,7 +129,7 @@ def calculate_etf_technical_batch_from_db(
 
     if run.as_of_date != bars[-1].session.isoformat():
         raise ValueError("run as_of_date must equal the latest loaded daily quote date")
-    return calculate_etf_technical_batch(TechnicalInput(
+    return _calculate_etf_technical_batch_unchecked(TechnicalInput(
         run=run, bars=bars, source_refs=refs,
         input_price_basis=input_price_basis, config=config,
     ))
