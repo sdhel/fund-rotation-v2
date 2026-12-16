@@ -279,6 +279,8 @@ def collect_latest_weight_snapshot(
             headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"},
             timeout=REQUEST_TIMEOUT,
         )
+        status_code = detail.status_code
+        content_type = detail.headers.get("Content-Type", "")
         detail.raise_for_status()
         payload = detail.json()
         weight_items = payload.get("data", {}).get("样本权重", [])
