@@ -19,9 +19,8 @@ from .repository import (
     FORMULA_VERSION, IndicatorObservation, IndicatorRun,
     initialize_indicator_schema, save_indicator_batch,
 )
-from .runner import (
-    FormalTechnicalConfig, MACDConfig, TechnicalInput, calculate_etf_technical_batch,
-)
+from .runner import FormalTechnicalConfig, MACDConfig, TechnicalInput
+from .verified_runner import calculate_etf_technical_batch_from_db
 from .schema import initialize_v32_schema
 from .specialized import (
     atr_exchange_sessions, average_amount_exchange_sessions,
@@ -36,7 +35,7 @@ __all__ = [
     "MACDConfig", "OHLCBar", "Result", "ShareChangeEvent", "TechnicalInput",
     "FORMULA_VERSION", "annual_dividend_totals_current_share_basis", "average_amount",
     "average_amount_exchange_sessions", "atr", "atr_exchange_sessions", "bias",
-    "bollinger", "bollinger_exchange_sessions", "calculate_etf_technical_batch",
+    "bollinger", "bollinger_exchange_sessions", "calculate_etf_technical_batch_from_db",
     "dividend_adjusted_prices", "dividend_adjusted_prices_verified",
     "dividend_continuity", "dividend_continuity_verified", "dividend_cv",
     "dividend_cv_from_verified_events", "dividend_yield_12m",
