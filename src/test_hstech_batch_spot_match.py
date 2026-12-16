@@ -16,7 +16,7 @@ import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 # Hang Seng TECH Index 50 constituents effective 2026-12-07.
 HSTECH_CODES = [
-    "00020", "00100", "00148", "00241", "00285", "00300", "00522", "01024",
+    "00020", "00100", "00148", "00241", "00285", "00300", "00522", "00700", "01024",
     "00981", "01211", "01347", "01698", "01729", "01810", "01888", "02018",
     "02382", "02475", "02476", "02513", "02525", "02577", "02706", "03308",
     "03317", "03690", "03750", "03896", "06082", "06618", "06809", "06869",
@@ -112,6 +112,8 @@ def main() -> None:
     print("AKShare版本：", getattr(ak, "__version__", "未知"))
     print("官方名单：恒生指数公司2026-11-20公告，2026-12-07生效")
     print("成分代码数：", len(set(HSTECH_CODES)))
+    if len(set(HSTECH_CODES)) != 50:
+        raise ValueError(f"HSTECH官方成分名单数量错误：期望50只，实际{len(set(HSTECH_CODES))}只")
     print("数据库：不连接；写入：无；历史行情：不下载")
     print("=" * 76)
     for name in BATCH_FUNCTIONS:
