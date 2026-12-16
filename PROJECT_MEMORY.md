@@ -226,3 +226,9 @@ git pull --ff-only
 - `runner.py`：新增`IndexTechnicalConfig`、`IndexTechnicalInput`和`_calculate_index_technical_batch_unchecked`，仅处理价格类Return_N、MA、MACD、波动率、MDD；不计算AverageAmount、分红指标或ETF复权。
 - 新增`src/test/test_indicators_index_runner.py`，覆盖INDEX缺少成交量/成交额、ETF默认规则保持、标的类型与价格口径校验。
 - 这是内部纯计算执行器，不具备数据库来源审计和官方日历闸门，不得用于正式评分或交易信号；Source服务器尚未拉取和运行测试。
+
+
+## GitHub Actions依赖缺失问题（2026-12-16）
+- `005112d6c8246beea8cc33749a1ac8c251286589`的GitHub Actions运行中，编译、指标专用测试、交易日历、行情审计和行情补采步骤通过。
+- 最后的全量测试步骤运行86项测试时有18个模块导入错误，日志证实原因为工作流未安装项目依赖，缺少`akshare`和`pandas`，不是已执行指标专用测试的失败。
+- 已修改`.github/workflows/indicator-v32-tests.yml`，新增安装`requirements.txt`步骤；新提交的CI结果待确认。
