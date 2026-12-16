@@ -33,10 +33,11 @@ class QuoteBackfillTests(unittest.TestCase):
                 batch_id TEXT, source_id TEXT, requested_start TEXT,
                 requested_end TEXT, ingestion_status TEXT,
                 raw_row_count INTEGER, persisted_record_count INTEGER,
-                rejected_record_count INTEGER
+                rejected_record_count INTEGER, fetched_at TEXT
             );
             CREATE TABLE quote_ingestion_records (
-                batch_id TEXT, code TEXT, trade_date TEXT
+                batch_id TEXT, code TEXT, trade_date TEXT,
+                ingestion_validation TEXT, indicator_quality_status TEXT
             );
         """)
         self.conn.execute(
@@ -61,7 +62,7 @@ class QuoteBackfillTests(unittest.TestCase):
         self.conn.execute(
             """INSERT INTO quote_ingestion_batches
                VALUES ('b1','akshare.stock_zh_a_hist_tx','20260101','20260105',
-                       'SUCCESS',3,3,0)"""
+                       'SUCCESS',3,3,0,'2026-12-16T00:00:00+00:00')"""
         )
         self.conn.executemany(
             "INSERT INTO quote_ingestion_records VALUES ('b1','510720',?,'PASS','PENDING_CALENDAR')",
