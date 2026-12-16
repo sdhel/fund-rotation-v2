@@ -29,6 +29,8 @@ def _clean_code(value: Any, exchange: Any = None) -> str | None:
     raw = raw.replace(".sh", "").replace(".sz", "")
     if raw.startswith(("sh", "sz")):
         return raw
+    if raw.endswith(".0"):
+        raw = raw[:-2]
     digits = "".join(ch for ch in raw if ch.isdigit())
     if not digits:
         return None
