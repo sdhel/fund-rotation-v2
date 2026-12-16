@@ -64,7 +64,7 @@ class RunnerTests(unittest.TestCase):
         )
         run = IndicatorRun("r", "b", "510720", "ETF", "2026-01-01", {}, {})
         with self.assertRaises(ValueError):
-            calculate_etf_technical_batch(TechnicalInput(
+            _calculate_etf_technical_batch_unchecked(TechnicalInput(
                 run, [row], {}, "cash-dividend-adjusted", config,
             ))
 
