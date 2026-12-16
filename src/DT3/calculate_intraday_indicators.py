@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
 from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_one, load_quote_history
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 
 SHANGHAI_TZ: ZoneInfo = ZoneInfo("Asia/Shanghai")
 EARLIEST_SNAPSHOT_TIME: time = time(14, 44)
