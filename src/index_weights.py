@@ -113,9 +113,16 @@ def _normalize_code(value: Any) -> str:
 def _normalize_date(value: Any) -> str:
     if pd.isna(value):
         raise ValueError("empty weight date")
+    if isinstance(value, (pd.Timestamp, datetime)):
+        return value.strftime("%Y-%m-%d")
     text = str(value).strip()
     if text.endswith(".0"):
         text = text[:-2]
+    if len(text) >= 10 and text[4] in "-/" and text[7] in "-/":
+        try:
+            return pd.to_datetime(text[:10], errors="raise").strftime("%Y-%m-%d")
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid weight date: {value!r}") from exc
     digits = "".join(ch for ch in text if ch.isdigit())
     if len(digits) != 8:
         raise ValueError(f"invalid weight date: {value!r}")
