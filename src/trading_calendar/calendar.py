@@ -448,7 +448,9 @@ def validate_and_update_quote_audit(
     """Update every append-only ingestion copy and its batch quality state."""
     result = validate_quote_calendar(conn, code, trade_date)
     audits = conn.execute(
-        """SELECT batch_id FROM quote_ingestion_records
+        """SELECT batch_id,ingestion_validation,
+                  indicator_quality_status,indicator_quality_reason
+           FROM quote_ingestion_records
            WHERE code=? AND trade_date=?""",
         (code, trade_date),
     ).fetchall()
@@ -457,19 +459,28 @@ def validate_and_update_quote_audit(
 
     conn.execute("BEGIN")
     try:
-        for (batch_id,) in audits:
+        for batch_id, ingestion_status, current_status, current_reason in audits:
+            # Calendar validation must never erase a previously detected bad
+            # OHLCV/source row. INVALID is a terminal quality decision until
+            # the source row is corrected and re-ingested.
+            if ingestion_status != "PASS" or current_status == "INVALID":
+                final_status = "INVALID"
+                final_reason = current_reason or "INGESTION_VALIDATION_FAILED"
+            else:
+                final_status = result.status
+                final_reason = result.reason
             conn.execute(
                 """UPDATE quote_ingestion_records
                    SET indicator_quality_status=?, indicator_quality_reason=?
                    WHERE batch_id=? AND code=? AND trade_date=?""",
-                (result.status, result.reason, batch_id, code, trade_date),
+                (final_status, final_reason, batch_id, code, trade_date),
             )
             remaining = conn.execute(
                 """SELECT COUNT(*) FROM quote_ingestion_records
                    WHERE batch_id=? AND indicator_quality_status<>'VALID'""",
                 (batch_id,),
             ).fetchone()[0]
-            if result.status == "VALID" and remaining == 0:
+            if remaining == 0:
                 conn.execute(
                     """UPDATE quote_ingestion_batches
                        SET calendar_version=?, quality_status='CALENDAR_VERIFIED'
