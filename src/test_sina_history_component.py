@@ -208,7 +208,7 @@ def main() -> None:
     latest_html, latest_status, latest_url = fetch_html(LATEST_URL)
     latest = find_latest_table(latest_html)
     latest["品种代码"] = (
-        latest["品种代码"].astype(str).str.extract(r"(\\d{1,6})", expand=False)
+        latest["品种代码"].astype(str).str.extract(r"(\d{1,6})", expand=False)
     ).str.zfill(6)
     latest["纳入日期"] = pd.to_datetime(latest["纳入日期"], errors="coerce")
     print("页面URL：", latest_url)
