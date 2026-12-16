@@ -58,6 +58,19 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
             ON exchange_calendar_days(exchange, calendar_date, version_id);
         CREATE INDEX IF NOT EXISTS idx_exchange_calendar_versions_status
             ON exchange_calendar_versions(exchange, status, valid_from, valid_to);
+
+        CREATE TABLE IF NOT EXISTS exchange_calendar_audit_history (
+            history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action TEXT NOT NULL CHECK (action IN ('SUPERSEDED','REVOKED')),
+            version_id TEXT NOT NULL,
+            batch_id TEXT NOT NULL,
+            code TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            previous_quality_status TEXT NOT NULL,
+            previous_quality_reason TEXT,
+            previous_batch_calendar_version TEXT NOT NULL,
+            recorded_at TEXT NOT NULL
+        );
         """
     )
     columns = {
@@ -192,6 +205,17 @@ def import_official_calendar(
             [(version_id, exchange, day, is_open) for day, is_open in sorted(normalized.items())],
         )
         if status == "VERIFIED":
+            replaced = conn.execute(
+                """SELECT version_id,version_name
+                   FROM exchange_calendar_versions
+                   WHERE exchange=? AND version_id<>? AND status='VERIFIED'
+                     AND NOT (valid_to < ? OR valid_from > ?)""",
+                (exchange, version_id, valid_from, valid_to),
+            ).fetchall()
+            for old_version_id, old_version_name in replaced:
+                _invalidate_calendar_audits(
+                    conn, str(old_version_id), str(old_version_name), "SUPERSEDED"
+                )
             conn.execute(
                 """UPDATE exchange_calendar_versions
                    SET status='SUPERSEDED'
@@ -205,6 +229,84 @@ def import_official_calendar(
         raise
     return version_id
 
+
+
+def _invalidate_calendar_audits(
+    conn: sqlite3.Connection, version_id: str, version_name: str, action: str,
+) -> int:
+    """Snapshot prior decisions, then return affected quote audits to pending."""
+    rows = conn.execute(
+        """SELECT r.batch_id,r.code,r.trade_date,r.indicator_quality_status,
+                  r.indicator_quality_reason,b.calendar_version
+           FROM quote_ingestion_records r
+           JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
+           WHERE b.calendar_version=?""",
+        (version_name,),
+    ).fetchall()
+    now = datetime.now(timezone.utc).isoformat()
+    for batch_id, code, trade_date, quality, reason, batch_version in rows:
+        conn.execute(
+            """INSERT INTO exchange_calendar_audit_history
+               (action,version_id,batch_id,code,trade_date,
+                previous_quality_status,previous_quality_reason,
+                previous_batch_calendar_version,recorded_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (action, version_id, batch_id, code, trade_date, quality, reason, batch_version, now),
+        )
+        conn.execute(
+            """UPDATE quote_ingestion_records
+               SET indicator_quality_status='PENDING_CALENDAR',
+                   indicator_quality_reason=?
+               WHERE batch_id=? AND code=? AND trade_date=?""",
+            (f"CALENDAR_VERSION_{action}", batch_id, code, trade_date),
+        )
+        conn.execute(
+            """UPDATE quote_ingestion_batches
+               SET quality_status='PENDING_CALENDAR'
+               WHERE batch_id=?""",
+            (batch_id,),
+        )
+    return len(rows)
+
+
+def revoke_calendar_version(
+    conn: sqlite3.Connection, *, exchange: str, version_name: str,
+    revoked_by: str, revocation_note: str,
+) -> int:
+    """Revoke one calendar version and invalidate every quote decision based on it.
+
+    Prior quote-quality decisions are copied to exchange_calendar_audit_history
+    before current audit rows are returned to PENDING_CALENDAR.
+    """
+    if exchange not in EXCHANGE_HOSTS:
+        raise ValueError("exchange must be SSE or SZSE")
+    if not revoked_by.strip() or not revocation_note.strip():
+        raise ValueError("revoked_by and revocation_note are required")
+    row = conn.execute(
+        """SELECT version_id,status FROM exchange_calendar_versions
+           WHERE exchange=? AND version_name=?""",
+        (exchange, version_name),
+    ).fetchone()
+    if row is None:
+        raise ValueError("calendar version not found")
+    version_id, status = str(row[0]), str(row[1])
+    if status == "REVOKED":
+        raise ValueError("calendar version is already revoked")
+
+    conn.execute("BEGIN")
+    try:
+        affected = _invalidate_calendar_audits(conn, version_id, version_name, "REVOKED")
+        conn.execute(
+            """UPDATE exchange_calendar_versions
+               SET status='REVOKED',verified_by=?,verification_note=?
+               WHERE version_id=?""",
+            (revoked_by.strip(), revocation_note.strip(), version_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return affected
 
 def validate_quote_calendar(
     conn: sqlite3.Connection, code: str, trade_date: str
