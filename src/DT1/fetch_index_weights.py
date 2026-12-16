@@ -1,7 +1,7 @@
 """Run one daily official CSI 000922 constituent-weight collection attempt."""
 from __future__ import annotations
 
-from src.DT0.db import connect
+from src.DT0.dt0_1_db import connect
 from src.DT1.index_weights import collect_latest_weight_snapshot, initialize_index_weight_schema
 
 
