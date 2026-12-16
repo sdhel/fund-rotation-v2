@@ -52,6 +52,12 @@ def main() -> None:
     importer.add_argument("--verified-by", help="完成官方公告逐日复核的操作人")
     importer.add_argument("--verification-note", help="复核依据和备注")
 
+    verifier = subparsers.add_parser("verify", help="复核并启用已导入的待审核日历版本")
+    verifier.add_argument("--exchange", choices=("SSE",), required=True)
+    verifier.add_argument("--version", required=True)
+    verifier.add_argument("--verified-by", required=True)
+    verifier.add_argument("--verification-note", required=True)
+
     validator = subparsers.add_parser("validate", help="按已验证的官方日历核验某ETF某交易日")
     validator.add_argument("--code", required=True)
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
@@ -84,6 +90,14 @@ def main() -> None:
             )
             print(f"[成功] 日历版本已导入：{version_id}")
             print(f"[状态] {'VERIFIED' if args.verified_by else 'PENDING_REVIEW'}")
+        elif args.command == "verify":
+            version_id = verify_calendar_version(
+                conn, exchange=args.exchange, version_name=args.version,
+                verified_by=args.verified_by, verification_note=args.verification_note,
+            )
+            print(f"[完成] 日历版本已复核并启用：{version_id}")
+            print("[状态] VERIFIED")
+            print("[说明] 未自动修改任何行情审计状态；需单独执行行情日期核验。")
         elif args.command == "validate":
             result = validate_and_update_quote_audit(conn, args.code, args.date)
             print(f"ETF：{args.code} | 日期：{args.date} | 市场：{result.exchange}")
