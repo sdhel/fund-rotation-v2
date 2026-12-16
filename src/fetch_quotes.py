@@ -239,9 +239,15 @@ def main() -> None:
     )
     _ = parser.add_argument(
         "--resume", action="store_true",
-        help="跳过已有完整成功批次；只在已审核交易日历可确定预期交易日时跳过",
+        help="兼容旧命令；安全去重现在默认开启，无需指定此参数",
+    )
+    _ = parser.add_argument(
+        "--force", action="store_true",
+        help="强制重新请求所有分段，用于人工复核；新旧数据不一致时不会覆盖行情主表",
     )
     args = parser.parse_args()
+    if args.resume and args.force:
+        parser.error("--resume与--force不能同时使用")
 
     try:
         start, end = validate_date_range(cast(str, args.start), cast(str, args.end))
@@ -276,7 +282,7 @@ def main() -> None:
     print(f"采集标的：{', '.join(selected_codes)}")
     print(f"采集区间：{start} 至 {end}")
     print(f"分段长度：{args.chunk_days}个自然日；分段数：{len(chunks)}")
-    print(f"断点续采：{'开启' if args.resume else '关闭'}")
+    print(f"安全去重：{'关闭（强制复核）' if args.force else '开启（默认）'}")
     print("数据写入：daily_quotes + quote_ingestion_*审计表")
     print("=" * 60)
 
@@ -286,12 +292,15 @@ def main() -> None:
 
     for code in selected_codes:
         for chunk_start, chunk_end in chunks:
-            if args.resume:
+            if not args.force:
                 check_conn = connect()
                 try:
                     if completed_chunk_exists(check_conn, code, chunk_start, chunk_end):
                         totals["skipped"] += 1
-                        print(f"[跳过] {code} {chunk_start}-{chunk_end}：已有完整成功批次。")
+                        print(
+                            f"[跳过] {code} {chunk_start}-{chunk_end}："
+                            "已有完整、有效且与行情主表一致的采集记录。"
+                        )
                         continue
                 finally:
                     check_conn.close()
@@ -372,7 +381,8 @@ def main() -> None:
     print(f"拒绝行数：{totals['rejected']}")
     if stop_reason:
         print(f"[停止] {stop_reason}")
-    print("注意：采集成功不等于行情质量VALID；采集后仍须单独运行日历核验和来源审计。")
+    print("注意：安全去重默认开启；--force仅用于人工复核。发现同日数据差异时保留旧行情并将新审计记录标记为INVALID，不自动覆盖。")
+    print("采集成功不等于行情质量VALID；采集后仍须单独运行日历核验和来源审计。")
 
 
 if __name__ == "__main__":
