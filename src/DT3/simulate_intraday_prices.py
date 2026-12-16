@@ -17,7 +17,7 @@ from src.DT3.calculate_intraday_indicators import (
     IntradaySnapshot,
     build_simulated_quotes,
 )
-from src.DT0.db import DB_PATH
+from src.DT0.dt0_1_db import DB_PATH
 from src.DT1.fetch_realtime_quotes import RealtimeQuote, fetch_realtime_quotes, load_etf_codes
 
 EXPECTED_TEST_DB: Path = Path(__file__).resolve().parents[1] / "data" / "test_fund_rotation.db"
