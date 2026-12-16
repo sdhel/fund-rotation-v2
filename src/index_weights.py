@@ -18,6 +18,8 @@ from typing import Any
 import pandas as pd
 import requests
 
+from .db import connect
+
 INDEX_CODE = "000922"
 DETAIL_API_URL = (
     "https://www.csindex.com.cn/csindex-home/indexInfo/index-details-data"
@@ -337,3 +339,30 @@ def collect_latest_weight_snapshot(
             status="PARSE_ERROR", error_message=str(exc),
         )
         return CollectionResult(audit_id, "PARSE_ERROR", str(exc))
+
+
+def main() -> None:
+    """Run one audited official-weight collection attempt using configured DB."""
+    conn = connect()
+    try:
+        initialize_index_weight_schema(conn)
+        result = collect_latest_weight_snapshot(conn)
+        print(
+            json.dumps(
+                {
+                    "audit_id": result.audit_id,
+                    "status": result.status,
+                    "message": result.message,
+                    "weight_date": result.weight_date,
+                    "row_count": result.row_count,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    main()
