@@ -60,15 +60,19 @@ def inspect_xls(label: str, url: str, session: requests.Session) -> None:
     print("行数:", len(frame))
     print("字段:", list(frame.columns))
     date_col = next((c for c in frame.columns if "日期" in str(c)), None)
-    code_col = next((c for c in frame.columns if "代码" in str(c)), None)
+    # 必须选“成份券代码”，不能误选“指数代码 Index Code”（该列100行都为922）。
+    code_col = next((c for c in frame.columns if "成份券代码" in str(c)), None)
     weight_col = next((c for c in frame.columns if "权重" in str(c)), None)
     if date_col:
-        dates = sorted(frame[date_col].dropna().astype(str).unique())
+        dates = sorted(frame[date_col].dropna().astype(str).str.replace(r"\\.0$", "", regex=True).unique())
         print("文件内部日期:", dates[:10], "(distinct:", len(dates), ")")
     if code_col:
-        codes = frame[code_col].dropna().astype(str).str.strip()
+        raw_codes = pd.to_numeric(frame[code_col], errors="coerce").dropna()
+        codes = raw_codes.astype("int64").astype(str).str.zfill(6)
+        print("成份券代码字段:", code_col)
         print("非空证券代码数:", len(codes), "不同代码数:", codes.nunique())
         print("重复代码数:", int(codes.duplicated().sum()))
+        print("前10个成份券代码:", codes.head(10).tolist())
     if weight_col:
         weights = pd.to_numeric(frame[weight_col], errors="coerce")
         print("权重字段:", weight_col)
