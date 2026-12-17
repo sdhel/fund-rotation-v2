@@ -14,6 +14,7 @@ class IndexQuoteAuditTests(unittest.TestCase):
     def setUp(self) -> None:
         self.conn=sqlite3.connect(":memory:")
         self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute(\"\"\"CREATE TABLE daily_quotes (\n            code TEXT NOT NULL, trade_date TEXT NOT NULL, open REAL, high REAL,\n            low REAL, close REAL, volume REAL, amount REAL,\n            PRIMARY KEY(code, trade_date)\n        )\"\"\")
         initialize_index_quote_schema(self.conn)
         upsert_index_master(
             self.conn,index_code="000300",index_name="沪深300",market="CN",
