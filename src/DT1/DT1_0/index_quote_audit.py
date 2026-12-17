@@ -1,0 +1,280 @@
+"""Append-only provenance audit and persistence for Tencent index daily quotes."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import sqlite3
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from typing import Sequence
+
+SOURCE_ID = "akshare.index_zh_daily_tx"
+SOURCE_ENDPOINT = "Tencent historical index daily quotes via AKShare"
+INGESTION_STATUSES = {"SUCCESS", "EMPTY", "PARTIAL", "FAILED"}
+
+
+@dataclass(frozen=True, slots=True)
+class IndexQuoteRecord:
+    index_code: str
+    trade_date: str
+    open: float
+    high: float
+    low: float
+    close: float
+    source_row_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class IndexQuoteRejection:
+    source_row_index: int
+    source_row_json: str
+    rejection_reason: str
+
+
+def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
+    """Create isolated index master, daily quotes, and append-only source audit tables."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS index_master (
+            index_code TEXT PRIMARY KEY,
+            index_name TEXT NOT NULL,
+            market TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            source_symbol TEXT NOT NULL,
+            configured_start_date TEXT NOT NULL,
+            first_available_date TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS index_quote_ingestion_batches (
+            batch_id TEXT PRIMARY KEY,
+            index_code TEXT NOT NULL REFERENCES index_master(index_code),
+            source_id TEXT NOT NULL,
+            source_endpoint TEXT NOT NULL,
+            source_symbol TEXT NOT NULL,
+            requested_start TEXT NOT NULL,
+            requested_end TEXT NOT NULL,
+            fetched_at TEXT NOT NULL,
+            raw_row_count INTEGER NOT NULL CHECK(raw_row_count >= 0),
+            persisted_record_count INTEGER NOT NULL CHECK(persisted_record_count >= 0),
+            rejected_record_count INTEGER NOT NULL CHECK(rejected_record_count >= 0),
+            ingestion_status TEXT NOT NULL CHECK(ingestion_status IN ('SUCCESS','EMPTY','PARTIAL','FAILED')),
+            quality_status TEXT NOT NULL DEFAULT 'PENDING_CALENDAR',
+            note TEXT NOT NULL,
+            error_type TEXT,
+            error_message TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS daily_index_quotes (
+            index_code TEXT NOT NULL REFERENCES index_master(index_code),
+            trade_date TEXT NOT NULL,
+            open REAL NOT NULL,
+            high REAL NOT NULL,
+            low REAL NOT NULL,
+            close REAL NOT NULL,
+            source_batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+            source_record_ref TEXT NOT NULL,
+            quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID')),
+            quality_reason TEXT,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(index_code, trade_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_daily_index_quotes_date
+            ON daily_index_quotes(trade_date, index_code);
+
+        CREATE TABLE IF NOT EXISTS index_quote_ingestion_records (
+            batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+            index_code TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            source_record_ref TEXT NOT NULL,
+            source_row_json TEXT NOT NULL,
+            ingestion_validation TEXT NOT NULL CHECK(ingestion_validation IN ('PASS','REJECTED')),
+            quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID')),
+            quality_reason TEXT,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(batch_id, index_code, trade_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_index_quote_audit_lookup
+            ON index_quote_ingestion_records(index_code, trade_date, created_at);
+
+        CREATE TABLE IF NOT EXISTS index_quote_ingestion_rejections (
+            batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+            source_row_index INTEGER NOT NULL,
+            source_row_json TEXT NOT NULL,
+            rejection_reason TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(batch_id, source_row_index)
+        );
+        """
+    )
+
+
+def upsert_index_master(
+    conn: sqlite3.Connection,
+    *,
+    index_code: str,
+    index_name: str,
+    market: str,
+    source_symbol: str,
+    configured_start_date: str,
+    enabled: bool = True,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        """INSERT INTO index_master
+        (index_code,index_name,market,source_id,source_symbol,configured_start_date,
+         first_available_date,enabled,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,NULL,?,?,?)
+        ON CONFLICT(index_code) DO UPDATE SET
+          index_name=excluded.index_name, market=excluded.market,
+          source_id=excluded.source_id, source_symbol=excluded.source_symbol,
+          configured_start_date=excluded.configured_start_date,
+          enabled=excluded.enabled, updated_at=excluded.updated_at""",
+        (index_code,index_name,market,SOURCE_ID,source_symbol,configured_start_date,
+         int(enabled),now,now),
+    )
+
+
+def _quality(record: IndexQuoteRecord) -> tuple[str, str | None]:
+    values = {"open": record.open, "high": record.high,
+              "low": record.low, "close": record.close}
+    for name, value in values.items():
+        if not math.isfinite(value):
+            return "INVALID", f"NON_FINITE_{name.upper()}"
+        if value <= 0:
+            return "INVALID", f"NON_POSITIVE_{name.upper()}"
+    if record.high < max(record.open, record.low, record.close):
+        return "INVALID", "INVALID_OHLC_HIGH"
+    if record.low > min(record.open, record.high, record.close):
+        return "INVALID", "INVALID_OHLC_LOW"
+    return "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"
+
+
+def _canonical_record(record: IndexQuoteRecord) -> str:
+    payload = asdict(record)
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
+
+
+def save_index_quote_batch(
+    conn: sqlite3.Connection,
+    *,
+    index_code: str,
+    source_symbol: str,
+    requested_start: str,
+    requested_end: str,
+    records: Sequence[IndexQuoteRecord],
+    rejections: Sequence[IndexQuoteRejection] = (),
+    raw_row_count: int | None = None,
+    ingestion_status: str | None = None,
+    note: str | None = None,
+    error_type: str | None = None,
+    error_message: str | None = None,
+) -> tuple[str, int]:
+    """Atomically persist one index request, accepted rows, and rejections.
+
+    Existing daily values are never overwritten. Conflicting source values are
+    retained in the audit record and marked INVALID for manual review.
+    """
+    for value in (requested_start, requested_end):
+        if len(value) != 8 or not value.isascii() or not value.isdigit():
+            raise ValueError("requested dates must be YYYYMMDD")
+    if requested_start > requested_end:
+        raise ValueError("requested_start must not exceed requested_end")
+    if conn.execute("SELECT 1 FROM index_master WHERE index_code=?", (index_code,)).fetchone() is None:
+        raise ValueError(f"index_code is not registered in index_master: {index_code}")
+    if raw_row_count is not None and raw_row_count < len(records) + len(rejections):
+        raise ValueError("raw_row_count is smaller than accepted plus rejected rows")
+
+    seen: set[str] = set()
+    prepared: list[tuple[IndexQuoteRecord, str, str, str | None, str]] = []
+    for record in records:
+        if record.index_code != index_code:
+            raise ValueError("record index_code does not match batch index_code")
+        if record.trade_date in seen:
+            raise ValueError(f"duplicate index/date in one batch: {record.trade_date}")
+        seen.add(record.trade_date)
+        row_json = _canonical_record(record)
+        fingerprint = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        status, reason = _quality(record)
+        existing = conn.execute(
+            "SELECT open,high,low,close FROM daily_index_quotes WHERE index_code=? AND trade_date=?",
+            (index_code, record.trade_date),
+        ).fetchone()
+        values = (record.open, record.high, record.low, record.close)
+        if existing is not None and any(float(a) != float(b) for a,b in zip(existing, values)):
+            status, reason = "INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"
+        prepared.append((record, row_json, fingerprint, reason, status))
+
+    rejection_ids = [item.source_row_index for item in rejections]
+    if len(rejection_ids) != len(set(rejection_ids)):
+        raise ValueError("duplicate source_row_index in rejection list")
+    actual_raw = raw_row_count if raw_row_count is not None else len(records) + len(rejections)
+    if ingestion_status is None:
+        ingestion_status = "PARTIAL" if rejections else ("SUCCESS" if records else "EMPTY")
+    if ingestion_status not in INGESTION_STATUSES:
+        raise ValueError(f"unsupported ingestion_status: {ingestion_status}")
+
+    batch_id = str(uuid.uuid4())
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    saved_count = 0
+    try:
+        conn.execute("BEGIN")
+        conn.execute(
+            """INSERT INTO index_quote_ingestion_batches
+            (batch_id,index_code,source_id,source_endpoint,source_symbol,requested_start,
+             requested_end,fetched_at,raw_row_count,persisted_record_count,
+             rejected_record_count,ingestion_status,quality_status,note,error_type,error_message)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (batch_id,index_code,SOURCE_ID,SOURCE_ENDPOINT,source_symbol,requested_start,
+             requested_end,fetched_at,actual_raw,len(prepared),len(rejections),
+             ingestion_status,"PENDING_CALENDAR",
+             note or "Tencent index OHLC captured; exchange calendar validation is pending.",
+             error_type,error_message),
+        )
+        for record,row_json,fingerprint,reason,status in prepared:
+            conn.execute(
+                """INSERT INTO index_quote_ingestion_records
+                (batch_id,index_code,trade_date,source_record_ref,source_row_json,
+                 ingestion_validation,quality_status,quality_reason,created_at)
+                VALUES (?,?,?,?,?,'PASS',?,?,?)""",
+                (batch_id,index_code,record.trade_date,fingerprint,row_json,status,reason,fetched_at),
+            )
+            if status == "PENDING_CALENDAR":
+                conn.execute(
+                    """INSERT INTO daily_index_quotes
+                    (index_code,trade_date,open,high,low,close,source_batch_id,
+                     source_record_ref,quality_status,quality_reason,created_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(index_code,trade_date) DO NOTHING""",
+                    (index_code,record.trade_date,record.open,record.high,record.low,
+                     record.close,batch_id,fingerprint,status,reason,fetched_at),
+                )
+                saved_count += 1
+        if rejections:
+            conn.executemany(
+                """INSERT INTO index_quote_ingestion_rejections
+                (batch_id,source_row_index,source_row_json,rejection_reason,created_at)
+                VALUES (?,?,?,?,?)""",
+                [(batch_id,x.source_row_index,x.source_row_json,x.rejection_reason,fetched_at)
+                 for x in rejections],
+            )
+        first_date = min((x.trade_date for x in records), default=None)
+        if first_date:
+            conn.execute(
+                """UPDATE index_master SET
+                   first_available_date=CASE
+                     WHEN first_available_date IS NULL OR first_available_date>? THEN ?
+                     ELSE first_available_date END,
+                   updated_at=? WHERE index_code=?""",
+                (first_date,first_date,fetched_at,index_code),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return batch_id, saved_count

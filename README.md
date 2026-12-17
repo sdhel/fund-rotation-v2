@@ -61,3 +61,14 @@ python -m unittest discover -s src/test -p "test_*.py" -v
 2. 测试前确认 `FUND_ROTATION_DB_PATH` 指向Source测试库。
 3. 初始化和结构升级必须幂等，不得清空或重建已有业务数据。
 4. 未开发的评分、交易信号、轮动决策和报告流程不得打开对应执行开关。
+
+
+## 指数历史行情采集
+
+已新增腾讯指数历史日线采集程序，覆盖沪深300、中证红利、恒生科技、科创50和创业板指。配置位于`config/indices.json`，独立写入`index_master`与`daily_index_quotes`，不与ETF的`daily_quotes`混用。Source执行命令：
+
+```bash
+.venv/bin/python -m src.DT1.DT1_10_fetch_indices --start 20200101 --end YYYYMMDD
+```
+
+指数行情入库后仍需分别完成A股/港股交易日历审核，采集成功不代表指标输入已通过审核。

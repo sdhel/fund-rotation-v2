@@ -263,3 +263,15 @@ git pull --ff-only
 - DT4、DT5、DT6、DT7：分别新增细分4.0至细分7.0辅助设计说明。核对时仓库不存在`src/DT4/`至`src/DT7/`，文档只记录当前无辅助代码，不声称评分、信号、轮动决策或报告程序已经实现。
 - DT8：新增`doc/细分8_待定义/细分8.0 DT8辅助模块设计说明.md`。DT8业务职责未在当前总体设计和源码中确认；不得擅自定义业务名称、规则、表或代码。
 - 本次文档更新不移动或重命名源码，不修改业务逻辑和数据库Schema。GitHub提交成功、Source拉取、Source测试及生产部署必须分别记录。
+
+
+## 2026-12-17 指数历史行情采集首版
+
+- 指数范围确认：沪深300(000300)、中证红利(000922)、恒生科技(HSTECH)、科创50(000688)、创业板指(399006)，独立于10只ETF行情。
+- 数据源固定腾讯AKShare `index_zh_daily_tx`，不使用东方财富。腾讯代码：sh000300、sh000922、hkHSTECH、sh000688、sz399006。
+- 只读接口探测已验证5/5可用。A股四个指数各1686行，最早2020-01-02；恒生科技1575行，最早2020-07-27；探测最晚日期均为2026-12-16。返回字段date/open/close/high/low/volume/turnover/amount。
+- 历史请求起始日统一2020-01-01；恒生科技按接口实际最早日期入库，不填补更早日期。
+- 新增`config/indices.json`、`src/DT1/DT1_10_fetch_indices.py`和辅助模块`src/DT1/DT1_0/index_quote_audit.py`。
+- 指数主表为`index_master`，日线为`daily_index_quotes`；独立审计表为`index_quote_ingestion_batches`、`index_quote_ingestion_records`、`index_quote_ingestion_rejections`。不写ETF的`daily_quotes`。
+- 指数只保存OHLC，成交量/换手率/成交额不作为必需指标字段。新行情保持`PENDING_CALENDAR`，待A股与港股各自交易日历审查；腾讯数据不应误称为交易所官方原始文件。
+- 首版程序及离线测试已加入GitHub；Source端真实采集、全量测试和数据库数据核对尚待执行。生产目录`/opt/fund_rotation`保持不动。

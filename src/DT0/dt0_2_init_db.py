@@ -4,6 +4,7 @@ from .dt0_1_db import connect
 from src.DT1.DT1_3_quote_audit import initialize_quote_audit_schema
 from src.DT2.DT2_2_trading_calendar.calendar import initialize_trading_calendar_schema
 from src.DT1.index_weights import initialize_index_weight_schema
+from src.DT1.DT1_0.index_quote_audit import initialize_index_quote_schema
 from src.DT3.DT3_1_indicators.schema import initialize_v32_schema
 
 SCHEMA: str = """
@@ -128,6 +129,7 @@ def initialize_db() -> None:
         initialize_quote_audit_schema(conn)
         initialize_trading_calendar_schema(conn)
         initialize_index_weight_schema(conn)
+        initialize_index_quote_schema(conn)
         initialize_v32_schema(conn)
         conn.commit()
     except Exception:
@@ -140,7 +142,7 @@ def initialize_db() -> None:
 def main() -> None:
     """命令行入口。"""
     initialize_db()
-    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含行情来源审计表）。")
+    print("[成功] 基金轮动 V2.0 数据库表及索引已初始化（含ETF及指数行情来源审计表）。")
 
 
 if __name__ == "__main__":
