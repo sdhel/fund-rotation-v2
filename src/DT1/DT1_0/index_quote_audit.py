@@ -230,16 +230,15 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
             raise RuntimeError(
                 f"index quote migration row-count mismatch: before={before_counts}, after={after_counts}"
             )
+        fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk_errors:
+            raise RuntimeError(f"index quote migration foreign-key check failed: {fk_errors[:10]}")
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
-
-    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
-    if fk_errors:
-        raise RuntimeError(f"index quote migration foreign-key check failed: {fk_errors[:10]}")
 
 
 def upsert_index_master(
