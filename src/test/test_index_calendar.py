@@ -77,6 +77,16 @@ class IndexCalendarTests(unittest.TestCase):
         self.assertEqual((result.status, result.exchange, result.version_name),
                          ("VALID", "SSE", "SSE-2026-v1"))
 
+    def test_a_share_etf_uses_sse_even_when_listing_exchange_is_szse(self) -> None:
+        self.conn.execute(
+            "INSERT INTO etf_master(code,name,category,status,exchange) "
+            "VALUES ('159999','测试ETF','technology','watch','SZSE')"
+        )
+        self._import("SSE", "SSE-2026-v1")
+        result = validate_quote_calendar(self.conn, "159999", "2026-12-14")
+        self.assertEqual((result.status, result.exchange, result.version_name),
+                         ("VALID", "SSE", "SSE-2026-v1"))
+
     def test_hk_index_does_not_fall_back_to_sse(self) -> None:
         self._import("SSE", "SSE-2026-v1")
         result = validate_quote_calendar(self.conn, "HSTECH", "2026-12-14")
