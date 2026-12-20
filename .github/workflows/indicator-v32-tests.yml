@@ -1,7 +1,7 @@
 name: indicator-v32-tests
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**']
     paths:
       - "src/DT0/**"
       - "src/DT1/**"
