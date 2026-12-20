@@ -112,6 +112,97 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
         """
     )
 
+    # Calendar validation needs a durable link from each index batch to the
+    # exact verified calendar version used for its quality decision.
+    batch_columns = {str(row[1]) for row in conn.execute(
+        "PRAGMA table_info(index_quote_ingestion_batches)"
+    ).fetchall()}
+    if "calendar_version" not in batch_columns:
+        conn.execute("ALTER TABLE index_quote_ingestion_batches ADD COLUMN calendar_version TEXT")
+
+    _migrate_index_quality_constraints(conn)
+
+
+def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
+    """Allow VALID as a calendar-approved quality state without losing audit rows."""
+    table_sql = {
+        str(row[0]): str(row[1] or "")
+        for row in conn.execute(
+            "SELECT name,sql FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    needs_quotes = "'VALID'" not in table_sql.get("daily_index_quotes", "")
+    needs_records = "'VALID'" not in table_sql.get("index_quote_ingestion_records", "")
+    if not needs_quotes and not needs_records:
+        return
+
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("BEGIN")
+    try:
+        if needs_quotes:
+            conn.execute("""
+                CREATE TABLE daily_index_quotes_new (
+                    index_code TEXT NOT NULL REFERENCES index_master(index_code),
+                    trade_date TEXT NOT NULL,
+                    open REAL NOT NULL,
+                    high REAL NOT NULL,
+                    low REAL NOT NULL,
+                    close REAL NOT NULL,
+                    source_batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+                    source_record_ref TEXT NOT NULL,
+                    quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID','VALID')),
+                    quality_reason TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(index_code,trade_date)
+                )
+            """)
+            conn.execute("""
+                INSERT INTO daily_index_quotes_new
+                SELECT index_code,trade_date,open,high,low,close,source_batch_id,
+                       source_record_ref,quality_status,quality_reason,created_at
+                FROM daily_index_quotes
+            """)
+            conn.execute("DROP TABLE daily_index_quotes")
+            conn.execute("ALTER TABLE daily_index_quotes_new RENAME TO daily_index_quotes")
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_daily_index_quotes_date
+                ON daily_index_quotes(trade_date,index_code)
+            """)
+        if needs_records:
+            conn.execute("""
+                CREATE TABLE index_quote_ingestion_records_new (
+                    batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+                    index_code TEXT NOT NULL,
+                    trade_date TEXT NOT NULL,
+                    source_record_ref TEXT NOT NULL,
+                    source_row_json TEXT NOT NULL,
+                    ingestion_validation TEXT NOT NULL CHECK(ingestion_validation IN ('PASS','REJECTED')),
+                    quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID','VALID')),
+                    quality_reason TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(batch_id,index_code,trade_date)
+                )
+            """)
+            conn.execute("""
+                INSERT INTO index_quote_ingestion_records_new
+                SELECT batch_id,index_code,trade_date,source_record_ref,source_row_json,
+                       ingestion_validation,quality_status,quality_reason,created_at
+                FROM index_quote_ingestion_records
+            """)
+            conn.execute("DROP TABLE index_quote_ingestion_records")
+            conn.execute("ALTER TABLE index_quote_ingestion_records_new RENAME TO index_quote_ingestion_records")
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_index_quote_audit_lookup
+                ON index_quote_ingestion_records(index_code,trade_date,created_at)
+            """)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
 
 def upsert_index_master(
     conn: sqlite3.Connection,

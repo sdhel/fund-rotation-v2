@@ -43,28 +43,28 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     importer = subparsers.add_parser("import", help="导入官方公告整理的完整日历CSV")
-    importer.add_argument("--exchange", choices=("SSE",), required=True)
+    importer.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
     importer.add_argument("--version", required=True, help="例如 SSE-2026-v1")
     importer.add_argument("--from-date", required=True, help="YYYY-MM-DD")
     importer.add_argument("--to-date", required=True, help="YYYY-MM-DD")
-    importer.add_argument("--source-url", required=True, help="统一日历采用上交所官方公告URL")
+    importer.add_argument("--source-url", required=True, help="对应市场官方日历公告URL；HKEX须使用指数数据日历来源")
     importer.add_argument("--source-document", required=True, type=Path, help="已下载的官方公告原件")
     importer.add_argument("--csv", required=True, type=Path, help="完整日历CSV，须包含区间内每一个自然日")
     importer.add_argument("--verified-by", help="完成官方公告逐日复核的操作人")
     importer.add_argument("--verification-note", help="复核依据和备注")
 
     verifier = subparsers.add_parser("verify", help="复核并启用已导入的待审核日历版本")
-    verifier.add_argument("--exchange", choices=("SSE",), required=True)
+    verifier.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
     verifier.add_argument("--version", required=True)
     verifier.add_argument("--verified-by", required=True)
     verifier.add_argument("--verification-note", required=True)
 
-    validator = subparsers.add_parser("validate", help="按已验证的官方日历核验某ETF某交易日")
+    validator = subparsers.add_parser("validate", help="按已验证的官方日历核验某ETF或指数某交易日")
     validator.add_argument("--code", required=True)
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
 
     revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
-    revoker.add_argument("--exchange", choices=("SSE",), required=True)
+    revoker.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
     revoker.add_argument("--version", required=True)
     revoker.add_argument("--revoked-by", required=True)
     revoker.add_argument("--reason", required=True)
@@ -101,7 +101,7 @@ def main() -> None:
             print("[说明] 未自动修改任何行情审计状态；需单独执行行情日期核验。")
         elif args.command == "validate":
             result = validate_and_update_quote_audit(conn, args.code, args.date)
-            print(f"ETF：{args.code} | 日期：{args.date} | 市场：{result.exchange}")
+            print(f"代码：{args.code} | 日期：{args.date} | 日历：{result.exchange}")
             print(f"状态：{result.status} | 原因：{result.reason} | 日历版本：{result.version_name}")
         else:
             affected = revoke_calendar_version(
