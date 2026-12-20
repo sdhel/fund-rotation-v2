@@ -63,6 +63,11 @@ def main() -> None:
     validator.add_argument("--code", required=True)
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
 
+    bulk_validator = subparsers.add_parser(
+        "validate-indexes", help="按已验证的市场日历批量核验全部指数行情日期"
+    )
+    bulk_validator.add_argument("--code", help="可选，只核验一个指数代码")
+
     revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
     revoker.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
     revoker.add_argument("--version", required=True)
@@ -103,6 +108,25 @@ def main() -> None:
             result = validate_and_update_quote_audit(conn, args.code, args.date)
             print(f"代码：{args.code} | 日期：{args.date} | 日历：{result.exchange}")
             print(f"状态：{result.status} | 原因：{result.reason} | 日历版本：{result.version_name}")
+        elif args.command == "validate-indexes":
+            query = """
+                SELECT q.index_code,q.trade_date
+                FROM daily_index_quotes q
+                JOIN index_master m ON m.index_code=q.index_code
+                WHERE m.enabled=1
+            """
+            parameters: tuple[str, ...] = ()
+            if args.code:
+                query += " AND q.index_code=?"
+                parameters = (args.code,)
+            query += " ORDER BY q.index_code,q.trade_date"
+            rows = conn.execute(query, parameters).fetchall()
+            totals = {"VALID": 0, "INVALID": 0, "PENDING_CALENDAR": 0}
+            for code, trade_date in rows:
+                result = validate_and_update_quote_audit(conn, str(code), str(trade_date))
+                totals[result.status] = totals.get(result.status, 0) + 1
+            print(f"[完成] 指数行情日期核验：总计 {len(rows)} 条")
+            print(f"[VALID] {totals['VALID']} | [INVALID] {totals['INVALID']} | [PENDING_CALENDAR] {totals['PENDING_CALENDAR']}")
         else:
             affected = revoke_calendar_version(
                 conn, exchange=args.exchange, version_name=args.version,
