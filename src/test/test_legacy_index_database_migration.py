@@ -109,7 +109,7 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
                 start = date(2020, 1, 2)
                 for offset in range(count):
                     trade_date = (start + timedelta(days=offset)).isoformat()
-                    price = 100.0 + offset / 1000
+                    price = 100.0 + offset / 10000
                     ref = f"{code}:{trade_date}"
                     raw_json = (
                         '{"index_code":"' + code + '","trade_date":"' + trade_date +
