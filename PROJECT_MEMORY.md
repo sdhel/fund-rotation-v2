@@ -337,3 +337,23 @@ git log -1 --oneline
 .venv/bin/python -m unittest discover -s src/test -p "test_*.py" -v
 ```
 需回传完整输出。通过后，再对Source测试库进行只读Schema和数据状态核对；不得对生产目录执行初始化、迁移或计算。
+
+
+## 2026-12-20 INDEX价格口径命名修正与CI验证补充
+
+- 复核DT1.10设计说明后确认：指数历史OHLC实际来自腾讯接口，经AKShare `index_zh_daily_tx`获取，不能把数据来源描述为交易所官方原始文件。
+- 因此将INDEX指标输入价格口径从`official-index-price`修正为`unadjusted-index-price`。该名称只表示指数原始价格未进行ETF分红/份额复权，不对行情来源权威性作额外承诺。来源权威性由`source_id`、`source_symbol`、逐行哈希和审计链记录。
+- 同步修改`runner.py`、DT3.2正式入口、INDEX纯计算测试、数据库入口测试，以及细分1.10、细分2.1、细分3.0、细分3.1、细分3.2设计文档。
+- 增加旧版`index_master`的`calendar_code`增量迁移测试，确认CN→SSE、HK→HKEX。
+- 新增/修正相关提交：
+  - `380a4e6397b8b00de7f562310f1cb8552330dc009` — `fix: distinguish raw index price basis from source authority`
+  - `be6c0f2d576e7ed24e57be3c3d259adb3ccf5f36` — `fix: use unadjusted index price basis`（测试）
+  - `7b446aee43aa9d4d90bddc02d39b763723e73161` — `fix: use unadjusted index price basis`（数据库入口）
+  - `0d7ac2f6722f748cec4c7efdc80b34ad8e3fd94b` — `test: assert unadjusted index price basis`
+  - `ea9e4d9c0926c9d087d175646d7d8312b906efdb` — `test: cover index calendar code schema migration`
+  - `c3b60f9ed40fcb97c7f4cd7f126f2ab96f0ad25e` — `docs: record index calendar code field in DT1`
+  - `0ff6c9f20eb1a013b6e7e150c8ffb41a27439898` — `docs: align index raw price basis terminology`
+  - `4c8cfa6ffb00ebc299a086f1a50bf141ba299345` — `docs: clarify Tencent index raw price basis`
+- GitHub Actions工作流`indicator-v32-tests` Run #122（Run ID `50626915104`）已完成成功：依赖安装、compileall、指标专项、交易日历、指数日历、行情审计、行情补采和全量测试步骤全部成功。该运行对应`0d7ac2f`，包含INDEX数据库入口和价格口径修正。
+- Run #123（Run ID `50626959938`）针对新增的calendar_code旧表迁移测试正在运行，最终状态待核验。
+- Source服务器尚未拉取本轮新提交；前一轮Source的100项通过结果只适用于`54fffc5`基线，不能代替本轮Source验证。生产目录`/opt/fund_rotation`保持不动。
