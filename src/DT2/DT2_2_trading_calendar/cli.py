@@ -43,7 +43,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     importer = subparsers.add_parser("import", help="导入官方公告整理的完整日历CSV")
-    importer.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
+    importer.add_argument("--exchange", choices=("SSE","HKEX"), required=True)
     importer.add_argument("--version", required=True, help="例如 SSE-2026-v1")
     importer.add_argument("--from-date", required=True, help="YYYY-MM-DD")
     importer.add_argument("--to-date", required=True, help="YYYY-MM-DD")
@@ -54,7 +54,7 @@ def main() -> None:
     importer.add_argument("--verification-note", help="复核依据和备注")
 
     verifier = subparsers.add_parser("verify", help="复核并启用已导入的待审核日历版本")
-    verifier.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
+    verifier.add_argument("--exchange", choices=("SSE","HKEX"), required=True)
     verifier.add_argument("--version", required=True)
     verifier.add_argument("--verified-by", required=True)
     verifier.add_argument("--verification-note", required=True)
@@ -69,7 +69,7 @@ def main() -> None:
     bulk_validator.add_argument("--code", help="可选，只核验一个指数代码")
 
     revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
-    revoker.add_argument("--exchange", choices=("SSE","SZSE","HKEX"), required=True)
+    revoker.add_argument("--exchange", choices=("SSE","HKEX"), required=True)
     revoker.add_argument("--version", required=True)
     revoker.add_argument("--revoked-by", required=True)
     revoker.add_argument("--reason", required=True)
