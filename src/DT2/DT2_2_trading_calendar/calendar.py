@@ -206,16 +206,15 @@ def _migrate_calendar_exchange_constraints(conn: sqlite3.Connection) -> None:
                 "calendar migration row-count mismatch: "
                 f"before={(before_versions, before_days)}, after={(after_versions, after_days)}"
             )
+        fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk_errors:
+            raise RuntimeError(f"calendar migration foreign-key check failed: {fk_errors[:10]}")
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
-
-    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
-    if fk_errors:
-        raise RuntimeError(f"calendar migration foreign-key check failed: {fk_errors[:10]}")
 
 
 def _official_url(exchange: str, source_url: str) -> bool:
