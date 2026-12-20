@@ -516,6 +516,20 @@ def verify_calendar_version(
     if len(digest_text) != 64 or any(c not in "0123456789abcdef" for c in digest_text):
         raise ValueError("stored source document SHA-256 is invalid")
 
+    source_rows = conn.execute(
+        """SELECT document_type,source_url,source_document_sha256
+           FROM exchange_calendar_source_documents WHERE version_id=?""",
+        (version_id,),
+    ).fetchall()
+    if not source_rows or not any(str(row[0]) == "PRIMARY_CALENDAR_SOURCE" for row in source_rows):
+        raise ValueError("calendar version has no registered primary source document")
+    for document_type, document_url, document_digest in source_rows:
+        if not _official_url(exchange, str(document_url)):
+            raise ValueError(f"registered {document_type} source URL is not official")
+        digest_value = str(document_digest).lower()
+        if len(digest_value) != 64 or any(ch not in "0123456789abcdef" for ch in digest_value):
+            raise ValueError(f"registered {document_type} source SHA-256 is invalid")
+
     start = date.fromisoformat(str(valid_from))
     end = date.fromisoformat(str(valid_to))
     expected = (end - start).days + 1
