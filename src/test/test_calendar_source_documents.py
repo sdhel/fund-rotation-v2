@@ -7,6 +7,7 @@ import unittest
 from src.DT2.DT2_2_trading_calendar.calendar import (
     import_official_calendar,
     initialize_trading_calendar_schema,
+    verify_calendar_version,
 )
 
 
@@ -76,6 +77,28 @@ class CalendarSourceDocumentTests(unittest.TestCase):
         self.assertEqual(
             self.conn.execute("PRAGMA foreign_key_check").fetchall(), []
         )
+
+    def test_verify_requires_and_checks_all_registered_source_documents(self) -> None:
+        self._import([{
+            "document_type": "INDEX_FEED_ARRANGEMENT",
+            "document_year": 2026,
+            "source_url": "https://www.hkex.com.hk/index-feed.pdf",
+            "source_document_name": "Index-Feed.pdf",
+            "source_document_sha256": "b" * 64,
+        }])
+        version_id = self.conn.execute(
+            "SELECT version_id FROM exchange_calendar_versions WHERE version_name=?",
+            ("HKEX-HSTECH-2026-v1",),
+        ).fetchone()[0]
+        verify_calendar_version(
+            self.conn, exchange="HKEX", version_name="HKEX-HSTECH-2026-v1",
+            verified_by="reviewer", verification_note="Checked each official source file.",
+        )
+        status = self.conn.execute(
+            "SELECT status FROM exchange_calendar_versions WHERE version_id=?",
+            (version_id,),
+        ).fetchone()[0]
+        self.assertEqual(status, "VERIFIED")
 
     def test_supporting_source_rejects_non_official_domain(self) -> None:
         with self.assertRaisesRegex(ValueError, "official HKEX domain"):
