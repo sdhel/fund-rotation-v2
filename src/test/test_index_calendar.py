@@ -180,6 +180,47 @@ class IndexCalendarTests(unittest.TestCase):
         ).fetchone()[0], 1)
         legacy.close()
 
+    def test_superseding_hkex_calendar_rechecks_prior_non_data_day(self) -> None:
+        record = IndexQuoteRecord(
+            "HSTECH", "2026-12-14", 5000.0, 5100.0, 4900.0, 5050.0, "{}"
+        )
+        batch_id, _ = save_index_quote_batch(
+            self.conn, index_code="HSTECH", source_symbol="hkHSTECH",
+            requested_start="20261214", requested_end="20261214",
+            records=[record], raw_row_count=1,
+        )
+        first_days = self._days()
+        first_days[-1] = ("2026-12-14", False)
+        import_official_calendar(
+            self.conn, exchange="HKEX", version_name="HKEX-2026-v1",
+            valid_from="2026-12-11", valid_to="2026-12-14",
+            source_url="https://www.hkex.com.hk/",
+            source_document_name="HKEX-v1.pdf", source_document_sha256="f" * 64,
+            days=first_days, verified_by="reviewer", verification_note="v1 reviewed",
+        )
+        first = validate_and_update_quote_audit(self.conn, "HSTECH", "2026-12-14")
+        self.assertEqual(first.status, "INVALID")
+
+        self._import("HKEX", "HKEX-2026-v2")
+        reset = self.conn.execute(
+            """SELECT quality_status,quality_reason FROM index_quote_ingestion_records
+               WHERE batch_id=?""", (batch_id,)
+        ).fetchone()
+        self.assertEqual(reset, ("PENDING_CALENDAR", "CALENDAR_VERSION_SUPERSEDED"))
+        main_reset = self.conn.execute(
+            """SELECT quality_status FROM daily_index_quotes
+               WHERE index_code='HSTECH' AND trade_date='2026-12-14'"""
+        ).fetchone()
+        self.assertEqual(main_reset, ("PENDING_CALENDAR",))
+
+        second = validate_and_update_quote_audit(self.conn, "HSTECH", "2026-12-14")
+        self.assertEqual(second.status, "VALID")
+        final = self.conn.execute(
+            """SELECT quality_status,quality_reason FROM index_quote_ingestion_records
+               WHERE batch_id=?""", (batch_id,)
+        ).fetchone()
+        self.assertEqual(final, ("VALID", None))
+
     def test_hkex_import_rejects_non_hkex_domain(self) -> None:
         with self.assertRaises(ValueError):
             import_official_calendar(
