@@ -1,7 +1,7 @@
 name: indicator-v32-tests
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main]
     paths:
       - "src/DT0/**"
       - "src/DT1/**"
@@ -10,6 +10,7 @@ on:
       - "src/test/**"
       - "config/etf_exchanges.json"
       - ".github/workflows/indicator-v32-tests.yml"
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
