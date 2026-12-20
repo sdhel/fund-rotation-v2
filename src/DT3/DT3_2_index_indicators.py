@@ -243,7 +243,7 @@ def calculate_and_save_index_technical_batch_from_db(
         run=run,
         bars=bars,
         source_refs=source_refs,
-        input_price_basis="official-index-price",
+        input_price_basis="unadjusted-index-price",
         config=config,
     ))
     return save_indicator_batch(conn, run, observations)
