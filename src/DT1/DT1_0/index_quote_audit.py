@@ -41,6 +41,7 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
             index_code TEXT PRIMARY KEY,
             index_name TEXT NOT NULL,
             market TEXT NOT NULL,
+            calendar_code TEXT,
             source_id TEXT NOT NULL,
             source_symbol TEXT NOT NULL,
             configured_start_date TEXT NOT NULL,
@@ -111,6 +112,19 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+
+    master_columns = {str(row[1]) for row in conn.execute(
+        "PRAGMA table_info(index_master)"
+    ).fetchall()}
+    if "calendar_code" not in master_columns:
+        conn.execute("ALTER TABLE index_master ADD COLUMN calendar_code TEXT")
+    # Existing project markets have one explicit mapping: CN uses the project's
+    # SSE calendar; HK uses HKEX. Unknown markets remain unset and fail closed.
+    conn.execute("""
+        UPDATE index_master
+        SET calendar_code=CASE market WHEN 'CN' THEN 'SSE' WHEN 'HK' THEN 'HKEX' ELSE NULL END
+        WHERE calendar_code IS NULL
+    """)
 
     # Calendar validation needs a durable link from each index batch to the
     # exact verified calendar version used for its quality decision.
@@ -214,19 +228,23 @@ def upsert_index_master(
     configured_start_date: str,
     enabled: bool = True,
 ) -> None:
+    calendar_code = {"CN": "SSE", "HK": "HKEX"}.get(market)
+    if calendar_code is None:
+        raise ValueError(f"unsupported index market: {market}")
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
         """INSERT INTO index_master
-        (index_code,index_name,market,source_id,source_symbol,configured_start_date,
-         first_available_date,enabled,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,NULL,?,?,?)
+        (index_code,index_name,market,calendar_code,source_id,source_symbol,
+         configured_start_date,first_available_date,enabled,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,NULL,?,?,?)
         ON CONFLICT(index_code) DO UPDATE SET
           index_name=excluded.index_name, market=excluded.market,
-          source_id=excluded.source_id, source_symbol=excluded.source_symbol,
+          calendar_code=excluded.calendar_code, source_id=excluded.source_id,
+          source_symbol=excluded.source_symbol,
           configured_start_date=excluded.configured_start_date,
           enabled=excluded.enabled, updated_at=excluded.updated_at""",
-        (index_code,index_name,market,SOURCE_ID,source_symbol,configured_start_date,
-         int(enabled),now,now),
+        (index_code,index_name,market,calendar_code,SOURCE_ID,source_symbol,
+         configured_start_date,int(enabled),now,now),
     )
 
 
