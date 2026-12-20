@@ -532,17 +532,30 @@ def validate_quote_calendar(
     ).fetchall()}
     index_row = None
     if "index_master" in table_names:
+        master_columns = {
+            str(row[1]) for row in conn.execute("PRAGMA table_info(index_master)").fetchall()
+        }
+        if "calendar_code" not in master_columns:
+            return CalendarValidation(
+                "PENDING_CALENDAR", "INDEX_CALENDAR_CODE_NOT_CONFIGURED", None, None
+            )
         index_row = conn.execute(
-            "SELECT market FROM index_master WHERE index_code=?", (code,)
+            "SELECT market,calendar_code FROM index_master WHERE index_code=?", (code,)
         ).fetchone()
     if index_row is not None:
-        market = str(index_row[0])
-        if market == "CN":
-            calendar_source = PROJECT_CALENDAR_SOURCE
-        elif market == "HK":
-            calendar_source = "HKEX"
-        else:
+        market, raw_calendar_code = str(index_row[0]), index_row[1]
+        expected_calendar = {"CN": PROJECT_CALENDAR_SOURCE, "HK": "HKEX"}.get(market)
+        if expected_calendar is None:
             return CalendarValidation("PENDING_CALENDAR", "INDEX_MARKET_NOT_CONFIGURED", None, None)
+        if raw_calendar_code not in EXCHANGE_HOSTS:
+            return CalendarValidation(
+                "PENDING_CALENDAR", "INDEX_CALENDAR_CODE_NOT_CONFIGURED", None, None
+            )
+        calendar_source = str(raw_calendar_code)
+        if calendar_source != expected_calendar:
+            return CalendarValidation(
+                "PENDING_CALENDAR", "INDEX_CALENDAR_CODE_MISMATCH", calendar_source, None
+            )
     else:
         row = conn.execute("SELECT exchange FROM etf_master WHERE code=?", (code,)).fetchone()
         if row is None or row[0] not in EXCHANGE_HOSTS:
