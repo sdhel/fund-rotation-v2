@@ -147,17 +147,20 @@ def _load_verified_index_bars(
     while cursor <= last_date:
         trade_date = cursor.isoformat()
         calendar = validate_quote_calendar(conn, index_code, trade_date)
+        calendar_matches = calendar.exchange == calendar_code
+        calendar_valid = calendar.status == "VALID" and calendar_matches
+        calendar_pending = calendar.status == "PENDING_CALENDAR" or not calendar_matches
         quote = quote_by_date.get(trade_date)
 
         if quote is None:
-            if calendar.status == "VALID":
+            if calendar_valid:
                 # A verified exchange session with no stored quote is an
                 # explicit invalid gap, not a date to silently skip.
                 bars.append(OHLCBar(
                     cursor, None, None, None, None,
                     source_ok=False, is_exchange_session=True,
                 ))
-            elif calendar.status == "PENDING_CALENDAR":
+            elif calendar_pending:
                 # Unknown calendar coverage is also a gap and blocks returns
                 # across this date. Known non-trading days are simply omitted.
                 bars.append(OHLCBar(
@@ -168,7 +171,7 @@ def _load_verified_index_bars(
             continue
 
         source_ref = None
-        if quote[8] == "VALID" and quote[9] is None and calendar.status == "VALID":
+        if quote[8] == "VALID" and quote[9] is None and calendar_valid:
             source_ref = _verified_index_source_ref(
                 conn,
                 index_code=index_code,
@@ -177,7 +180,7 @@ def _load_verified_index_bars(
                 expected_source_symbol=source_symbol,
                 calendar_version=str(calendar.version_name),
             )
-        session_valid = calendar.status == "VALID"
+        session_valid = calendar_valid
         bars.append(OHLCBar(
             session=cursor,
             open=quote[2],
