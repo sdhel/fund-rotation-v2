@@ -546,7 +546,7 @@ def revoke_calendar_version(
     before current audit rows are returned to PENDING_CALENDAR.
     """
     if exchange not in EXCHANGE_HOSTS:
-        raise ValueError("exchange must be SSE or SZSE")
+        raise ValueError("exchange must be SSE or HKEX")
     if not revoked_by.strip() or not revocation_note.strip():
         raise ValueError("revoked_by and revocation_note are required")
     row = conn.execute(
@@ -611,8 +611,10 @@ def validate_quote_calendar(
             )
     else:
         row = conn.execute("SELECT exchange FROM etf_master WHERE code=?", (code,)).fetchone()
-        if row is None or row[0] not in EXCHANGE_HOSTS:
-            return CalendarValidation("PENDING_CALENDAR", "ETF_EXCHANGE_NOT_CONFIGURED", None, None)
+        if row is None:
+            return CalendarValidation("PENDING_CALENDAR", "ETF_NOT_CONFIGURED", None, None)
+        # Every A-share ETF uses the single project-wide SSE calendar,
+        # regardless of the listing venue recorded on etf_master.
         calendar_source = PROJECT_CALENDAR_SOURCE
 
     versions = conn.execute(
