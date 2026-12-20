@@ -144,7 +144,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
             self.conn.execute(
                 "SELECT DISTINCT input_price_basis FROM indicator_results_v32 WHERE batch_id='index-batch-1'"
             ).fetchall(),
-            [("official-index-price",)],
+            [("unadjusted-index-price",)],
         )
 
     def test_pending_calendar_quote_is_blocked(self) -> None:
