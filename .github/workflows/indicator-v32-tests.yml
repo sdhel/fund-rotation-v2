@@ -11,6 +11,16 @@ on:
       - "config/etf_exchanges.json"
       - ".github/workflows/indicator-v32-tests.yml"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/DT0/**"
+      - "src/DT1/**"
+      - "src/DT2/**"
+      - "src/DT3/**"
+      - "src/test/**"
+      - "config/etf_exchanges.json"
+      - ".github/workflows/indicator-v32-tests.yml"
 jobs:
   test:
     runs-on: ubuntu-latest
