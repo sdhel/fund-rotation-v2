@@ -355,5 +355,8 @@ git log -1 --oneline
   - `0ff6c9f20eb1a013b6e7e150c8ffb41a27439898` — `docs: align index raw price basis terminology`
   - `4c8cfa6ffb00ebc299a086f1a50bf141ba299345` — `docs: clarify Tencent index raw price basis`
 - GitHub Actions工作流`indicator-v32-tests` Run #122（Run ID `50626915104`）已完成成功：依赖安装、compileall、指标专项、交易日历、指数日历、行情审计、行情补采和全量测试步骤全部成功。该运行对应`0d7ac2f`，包含INDEX数据库入口和价格口径修正。
-- Run #123（Run ID `50626959938`）针对新增的calendar_code旧表迁移测试正在运行，最终状态待核验。
+- Run #123（Run ID `50626959938`）已完成成功；依赖安装、编译、专项测试、日历/审计/补采测试和全量测试全部通过，全量`Ran 108 tests`。日志确认旧index_master的calendar_code迁移测试及7项INDEX数据库入口测试均通过。
 - Source服务器尚未拉取本轮新提交；前一轮Source的100项通过结果只适用于`54fffc5`基线，不能代替本轮Source验证。生产目录`/opt/fund_rotation`保持不动。
+
+
+- 最新补充：细分3.2设计说明和细分3.1实现说明已记录GitHub Actions Run #123全量108项通过；Source端仍待拉取和执行。
