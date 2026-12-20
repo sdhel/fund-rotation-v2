@@ -287,3 +287,53 @@ git pull --ff-only
 - 文档同步更新：`doc/细分3_计算指标/细分3.0 DT3指标计算辅助模块设计说明.md`、`细分3.1 指标计算模块V3.2实现说明.md`。
 - 本次不改正式V3.2参数，不擅自将KDJ/RSI/BIAS/BOLL/ATR加入正式评分或INDEX批量结果。INDEX正式数据库入口、独立行情来源审计、市场日历闸门和原子保存仍待实现。
 - 本次代码尚未在Source服务器执行compileall和全量unittest；GitHub提交不等于Source验证通过。生产目录`/opt/fund_rotation`保持不动。
+
+
+## 2026-12-20 INDEX正式数据库计算入口首版
+
+### GitHub main变更
+本轮基于已通过Source端100项测试的基线`54fffc592a4bd6da46df11e01f5800f34f738f9d`继续开发。相关提交：
+- `26ac250d7c9f6b0222e454bbb02cc90fd83f0bd8` — `feat: persist explicit index calendar code`
+- `47df716c83a85e097724bb669125804d0cec3a8f` — `fix: validate index dates by explicit calendar code`
+- `e6119a9a9878f0857070f9c89266db844cb423ea` — `feat: add audited index indicator database entry`
+- `71c9d88f69ce2587c48cc97d0bb05c752b2b4a9c` — `fix: enforce index calendar code in indicator entry`
+- `89244dda5edfcdc892aa63a5e2fc17d5863a2677` — `test: cover audited index indicator database entry`
+- `03a469bd404a7d9e8c7abf75d7bc4dde7e00137f` — `docs: specify index indicator database entry`
+- `a8e5e488533f7e5a3e1c5a128ba676c8b1fc009f` — `docs: update index database entry implementation status`
+- `0bd6e299b0c568a6b09c7057ea529cd9de4c99dd` — `docs: record index database runner boundary in DT3 helpers`
+- `6827b65dea34183c318cd0afa34cb3d61f28efc6` — `docs: index DT3.2 program and design`
+
+### 已实现内容
+- 新增正式程序`src/DT3/DT3_2_index_indicators.py`，唯一对应`doc/细分3_计算指标/细分3.2 INDEX指数指标数据库计算设计说明.md`。
+- 正式入口：`calculate_and_save_index_technical_batch_from_db(conn, run, config)`。只接受INDEX运行对象和显式`IndexTechnicalConfig`；行情、来源引用、质量标志及交易日状态全部从数据库读取。
+- 从`index_master`读取来源、来源代码、启停状态和`calendar_code`；从`daily_index_quotes`读取OHLC；从独立指数批次与逐日审计表核验所有审计副本、SHA-256、来源代码、批次状态、日历版本及主表数值一致性。
+- 对来源审计副本冲突、哈希不匹配、主表数据不一致、日历待核验/撤销、最新日期未通过核验等情况失败关闭。
+- 已验证交易日缺失行情时保留显式无效缺口；日历覆盖未知日期也保留无效缺口，阻止指标跨越未知日期计算。
+- `index_master`新增`calendar_code`并提供增量迁移：CN→SSE，HK→HKEX；`validate_quote_calendar()`按显式字段校验，市场与日历代码不匹配时不回退到其他日历。
+- 首版仅计算并保存Return_N、MA、MACD、年化波动率和最大回撤，价格口径固定为`official-index-price`。不计算AverageAmount、分红指标或ETF复权，不擅自加入KDJ/RSI/BIAS/BOLL/ATR。
+- 结果通过`save_indicator_batch()`追加保存运行批次及结果行，使用其事务保证单批次原子保存。
+- 新增测试`src/test/test_index_verified_runner.py`，覆盖有效保存、待核验日历、主表值不一致、重复审计冲突、日历撤销、calendar_code错配和ETF运行对象拒绝。
+- 更新细分3.0、3.1、3.2设计文档及`doc/README.md`，明确文档与正式程序一一对应。
+
+### 验证状态
+- 在前一基线`54fffc5`上，Source服务器已回传编译通过、指标专项9项通过、全量100项测试通过。
+- 上述INDEX数据库入口及其后续文档提交均发生在该Source测试之后；**本轮新增代码尚未在Source服务器执行compileall和全量测试，也尚未取得GitHub Actions本轮结果**。
+- 本轮未初始化、迁移或计算生产数据库；`/opt/fund_rotation`保持不动。
+- 当前不接入DT4评分、DT5交易信号或DT6轮动决策；不改变正式ETF复权安全闸门。
+
+### Source下一步验证
+在`/opt/fund_rotation_source`执行：
+```bash
+cd /opt/fund_rotation_source
+git pull --ff-only
+git log -1 --oneline
+.venv/bin/python -m compileall -q src
+.venv/bin/python -m unittest \
+  src.test.test_index_verified_runner \
+  src.test.test_index_calendar \
+  src.test.test_index_quote_audit \
+  src.test.test_indicators_index_runner \
+  src.test.test_indicators_runner -v
+.venv/bin/python -m unittest discover -s src/test -p "test_*.py" -v
+```
+需回传完整输出。通过后，再对Source测试库进行只读Schema和数据状态核对；不得对生产目录执行初始化、迁移或计算。
