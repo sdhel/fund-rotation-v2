@@ -92,6 +92,39 @@ class IndexQuoteAuditTests(unittest.TestCase):
             "SELECT first_available_date FROM index_master WHERE index_code='000300'"
         ).fetchone()[0], "2020-01-02")
 
+    def test_legacy_index_master_gets_calendar_code_backfilled(self) -> None:
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute("""
+            CREATE TABLE index_master (
+                index_code TEXT PRIMARY KEY,
+                index_name TEXT NOT NULL,
+                market TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                source_symbol TEXT NOT NULL,
+                configured_start_date TEXT NOT NULL,
+                first_available_date TEXT,
+                enabled INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        legacy.executemany(
+            """INSERT INTO index_master
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            [
+                ("000300", "沪深300", "CN", "akshare.index_zh_daily_tx",
+                 "sh000300", "20200101", None, 1, "t0", "t0"),
+                ("HSTECH", "恒生科技", "HK", "akshare.index_zh_daily_tx",
+                 "hkHSTECH", "20200101", None, 1, "t0", "t0"),
+            ],
+        )
+        initialize_index_quote_schema(legacy)
+        mappings = legacy.execute(
+            "SELECT index_code,calendar_code FROM index_master ORDER BY index_code"
+        ).fetchall()
+        self.assertEqual(mappings, [("000300", "SSE"), ("HSTECH", "HKEX")])
+        legacy.close()
+
 
 if __name__ == "__main__":
     unittest.main()
