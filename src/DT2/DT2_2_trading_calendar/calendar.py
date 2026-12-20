@@ -318,7 +318,11 @@ def import_official_calendar(
     ):
         raise ValueError("verified_by and verification_note must be non-empty")
 
-    _initialize_calendar_source_documents(conn)
+    source_table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='exchange_calendar_source_documents'"
+    ).fetchone()
+    if source_table is None:
+        raise RuntimeError("initialize_trading_calendar_schema must run before calendar import")
     evidence_documents: list[dict[str, object]] = [{
         "document_type": "PRIMARY_CALENDAR_SOURCE",
         "document_year": None,
