@@ -10,7 +10,6 @@ from urllib.parse import urlparse
 
 EXCHANGE_HOSTS = {
     "SSE": ("sse.com.cn",),
-    "SZSE": ("szse.cn",),
     "HKEX": ("hkex.com.hk",),
 }
 CALENDAR_STATUSES = {"PENDING_REVIEW", "VERIFIED", "SUPERSEDED", "REVOKED"}
@@ -33,7 +32,7 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
         """
         CREATE TABLE IF NOT EXISTS exchange_calendar_versions (
             version_id TEXT PRIMARY KEY,
-            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE','HKEX')),
+            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','HKEX')),
             version_name TEXT NOT NULL,
             valid_from TEXT NOT NULL,
             valid_to TEXT NOT NULL,
@@ -100,20 +99,53 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_calendar_exchange_constraints(conn: sqlite3.Connection) -> None:
-    """Safely widen existing calendar table CHECK constraints to include HKEX."""
-    row = conn.execute(
+    """Rebuild legacy calendar tables to allow exactly SSE and HKEX.
+
+    Existing SZSE rows are never silently discarded: they stop the migration.
+    All row counts and foreign keys are checked before the transaction commits.
+    """
+    versions_sql_row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='exchange_calendar_versions'"
     ).fetchone()
-    if row is None or "'HKEX'" in str(row[0]):
+    days_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='exchange_calendar_days'"
+    ).fetchone()
+    if versions_sql_row is None or days_sql_row is None:
         return
+
+    versions_sql = str(versions_sql_row[0] or "")
+    days_sql = str(days_sql_row[0] or "")
+    needs_rebuild = "'SZSE'" in versions_sql or "'SZSE'" in days_sql
+    if not needs_rebuild:
+        return
+
+    szse_versions = int(conn.execute(
+        "SELECT COUNT(*) FROM exchange_calendar_versions WHERE exchange='SZSE'"
+    ).fetchone()[0])
+    szse_days = int(conn.execute(
+        "SELECT COUNT(*) FROM exchange_calendar_days WHERE exchange='SZSE'"
+    ).fetchone()[0])
+    if szse_versions or szse_days:
+        raise RuntimeError(
+            "SSE/HKEX calendar migration stopped: legacy SZSE calendar data exists "
+            f"(versions={szse_versions}, days={szse_days}); export and resolve it explicitly."
+        )
+
+    before_versions = int(conn.execute(
+        "SELECT COUNT(*) FROM exchange_calendar_versions"
+    ).fetchone()[0])
+    before_days = int(conn.execute(
+        "SELECT COUNT(*) FROM exchange_calendar_days"
+    ).fetchone()[0])
+
     conn.commit()
     conn.execute("PRAGMA foreign_keys=OFF")
-    conn.execute("BEGIN")
     try:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE exchange_calendar_versions_new (
                 version_id TEXT PRIMARY KEY,
-                exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE','HKEX')),
+                exchange TEXT NOT NULL CHECK (exchange IN ('SSE','HKEX')),
                 version_name TEXT NOT NULL,
                 valid_from TEXT NOT NULL,
                 valid_to TEXT NOT NULL,
@@ -141,7 +173,7 @@ def _migrate_calendar_exchange_constraints(conn: sqlite3.Connection) -> None:
         conn.execute("""
             CREATE TABLE exchange_calendar_days_new (
                 version_id TEXT NOT NULL REFERENCES exchange_calendar_versions_new(version_id),
-                exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE','HKEX')),
+                exchange TEXT NOT NULL CHECK (exchange IN ('SSE','HKEX')),
                 calendar_date TEXT NOT NULL,
                 is_trading_day INTEGER NOT NULL CHECK (is_trading_day IN (0,1)),
                 PRIMARY KEY(version_id,calendar_date)
@@ -155,8 +187,28 @@ def _migrate_calendar_exchange_constraints(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE exchange_calendar_versions")
         conn.execute("ALTER TABLE exchange_calendar_versions_new RENAME TO exchange_calendar_versions")
         conn.execute("ALTER TABLE exchange_calendar_days_new RENAME TO exchange_calendar_days")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_exchange_calendar_lookup ON exchange_calendar_days(exchange,calendar_date,version_id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_exchange_calendar_versions_status ON exchange_calendar_versions(exchange,status,valid_from,valid_to)")
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exchange_calendar_lookup
+            ON exchange_calendar_days(exchange,calendar_date,version_id)
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exchange_calendar_versions_status
+            ON exchange_calendar_versions(exchange,status,valid_from,valid_to)
+        """)
+        after_versions = int(conn.execute(
+            "SELECT COUNT(*) FROM exchange_calendar_versions"
+        ).fetchone()[0])
+        after_days = int(conn.execute(
+            "SELECT COUNT(*) FROM exchange_calendar_days"
+        ).fetchone()[0])
+        if (before_versions, before_days) != (after_versions, after_days):
+            raise RuntimeError(
+                "calendar migration row-count mismatch: "
+                f"before={(before_versions, before_days)}, after={(after_versions, after_days)}"
+            )
+        fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk_errors:
+            raise RuntimeError(f"calendar migration foreign-key check failed: {fk_errors[:10]}")
         conn.commit()
     except Exception:
         conn.rollback()
@@ -198,7 +250,7 @@ def import_official_calendar(
     must be explicitly represented with is_trading_day=False.
     """
     if exchange not in EXCHANGE_HOSTS:
-        raise ValueError("exchange must be SSE, SZSE, or HKEX")
+        raise ValueError("exchange must be SSE or HKEX")
     if not _official_url(exchange, source_url):
         raise ValueError(f"source_url must use the official {exchange} domain")
     start = date.fromisoformat(valid_from)
@@ -328,7 +380,7 @@ def verify_calendar_version(
     explicit validation step.
     """
     if exchange not in EXCHANGE_HOSTS:
-        raise ValueError("exchange must be SSE or SZSE")
+        raise ValueError("exchange must be SSE or HKEX")
     if not verified_by.strip() or not verification_note.strip():
         raise ValueError("verified_by and verification_note are required")
     row = conn.execute(
@@ -493,7 +545,7 @@ def revoke_calendar_version(
     before current audit rows are returned to PENDING_CALENDAR.
     """
     if exchange not in EXCHANGE_HOSTS:
-        raise ValueError("exchange must be SSE or SZSE")
+        raise ValueError("exchange must be SSE or HKEX")
     if not revoked_by.strip() or not revocation_note.strip():
         raise ValueError("revoked_by and revocation_note are required")
     row = conn.execute(
@@ -558,8 +610,10 @@ def validate_quote_calendar(
             )
     else:
         row = conn.execute("SELECT exchange FROM etf_master WHERE code=?", (code,)).fetchone()
-        if row is None or row[0] not in EXCHANGE_HOSTS:
-            return CalendarValidation("PENDING_CALENDAR", "ETF_EXCHANGE_NOT_CONFIGURED", None, None)
+        if row is None:
+            return CalendarValidation("PENDING_CALENDAR", "ETF_NOT_CONFIGURED", None, None)
+        # Every A-share ETF uses the single project-wide SSE calendar,
+        # regardless of the listing venue recorded on etf_master.
         calendar_source = PROJECT_CALENDAR_SOURCE
 
     versions = conn.execute(
