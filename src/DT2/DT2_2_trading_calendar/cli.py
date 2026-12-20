@@ -38,6 +38,35 @@ def _load_days(path: Path) -> list[tuple[str, bool]]:
     return days
 
 
+def _load_source_manifest(path: Path) -> list[dict[str, object]]:
+    """Load supporting official source documents and hash each local original."""
+    required = {"document_type", "source_url", "source_document"}
+    documents: list[dict[str, object]] = []
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None or not required.issubset(reader.fieldnames):
+            raise ValueError(
+                "source manifest must contain document_type,source_url,source_document columns"
+            )
+        for line_number, row in enumerate(reader, start=2):
+            raw_path = Path(str(row.get("source_document", "")).strip())
+            document_path = raw_path if raw_path.is_absolute() else path.parent / raw_path
+            if not document_path.is_file():
+                raise FileNotFoundError(
+                    f"source document missing at manifest line {line_number}: {document_path}"
+                )
+            year_text = str(row.get("document_year") or "").strip()
+            documents.append({
+                "document_type": str(row.get("document_type", "")).strip(),
+                "document_year": int(year_text) if year_text else None,
+                "source_url": str(row.get("source_url", "")).strip(),
+                "source_document_name": document_path.name,
+                "source_document_sha256": _sha256(document_path),
+                "notes": str(row.get("notes") or "").strip() or None,
+            })
+    return documents
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="官方交易所交易日历导入与行情核验")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -48,7 +77,11 @@ def main() -> None:
     importer.add_argument("--from-date", required=True, help="YYYY-MM-DD")
     importer.add_argument("--to-date", required=True, help="YYYY-MM-DD")
     importer.add_argument("--source-url", required=True, help="对应市场官方日历公告URL；HKEX须使用指数数据日历来源")
-    importer.add_argument("--source-document", required=True, type=Path, help="已下载的官方公告原件")
+    importer.add_argument("--source-document", required=True, type=Path, help="主要官方日历原件")
+    importer.add_argument(
+        "--source-manifest", type=Path,
+        help="可选的辅助官方原件清单CSV；记录年度公告、补充公告及HKEX Index Feed原件",
+    )
     importer.add_argument("--csv", required=True, type=Path, help="完整日历CSV，须包含区间内每一个自然日")
     importer.add_argument("--verified-by", help="完成官方公告逐日复核的操作人")
     importer.add_argument("--verification-note", help="复核依据和备注")
@@ -78,6 +111,7 @@ def main() -> None:
     conn = connect()
     try:
         initialize_trading_calendar_schema(conn)
+        conn.commit()
         if args.command == "import":
             if not args.source_document.is_file() or not args.csv.is_file():
                 raise FileNotFoundError("官方公告原件或日历CSV文件不存在")
@@ -93,6 +127,10 @@ def main() -> None:
                 days=_load_days(args.csv),
                 verified_by=args.verified_by,
                 verification_note=args.verification_note,
+                source_documents=(
+                    _load_source_manifest(args.source_manifest)
+                    if args.source_manifest else None
+                ),
             )
             print(f"[成功] 日历版本已导入：{version_id}")
             print(f"[状态] {'VERIFIED' if args.verified_by else 'PENDING_REVIEW'}")
