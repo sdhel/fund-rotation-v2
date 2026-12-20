@@ -506,7 +506,14 @@ def validate_quote_calendar(
     conn: sqlite3.Connection, code: str, trade_date: str
 ) -> CalendarValidation:
     """Validate an ETF or index date against its mapped official calendar."""
-    index_row = conn.execute("SELECT market FROM index_master WHERE index_code=?", (code,)).fetchone()
+    table_names = {str(row[0]) for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    ).fetchall()}
+    index_row = None
+    if "index_master" in table_names:
+        index_row = conn.execute(
+            "SELECT market FROM index_master WHERE index_code=?", (code,)
+        ).fetchone()
     if index_row is not None:
         market = str(index_row[0])
         if market == "CN":
