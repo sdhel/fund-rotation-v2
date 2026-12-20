@@ -197,8 +197,8 @@ def _calculate_index_technical_batch_unchecked(
     """
     if data.run.instrument_type != "INDEX":
         raise ValueError("this runner accepts INDEX inputs only")
-    if data.input_price_basis != "official-index-price":
-        raise ValueError("INDEX technical indicators require official-index-price basis")
+    if data.input_price_basis != "unadjusted-index-price":
+        raise ValueError("INDEX technical indicators require unadjusted-index-price basis")
     if not data.bars:
         raise ValueError("bars are required")
     if data.run.as_of_date != data.bars[-1].session.isoformat():
