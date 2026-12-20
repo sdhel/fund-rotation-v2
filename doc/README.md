@@ -43,3 +43,9 @@
 - 细分1.10：`细分1.10 指数历史行情采集程序设计说明.md` ↔ `src/DT1/DT1_10_fetch_indices.py`。
 - 辅助审计归入DT1_0统一说明，源码为`src/DT1/DT1_0/index_quote_audit.py`，不另建辅助设计文档。
 - 指数行情使用`config/indices.json`，写入`index_master`与`daily_index_quotes`，独立于ETF行情表。
+
+### DT3 INDEX指数指标新增程序
+
+- 细分3.2：`细分3.2 INDEX指数指标数据库计算设计说明.md` ↔ `src/DT3/DT3_2_index_indicators.py`。
+- 正式入口从`index_master`、`daily_index_quotes`及指数来源审计读取行情，按`calendar_code`校验市场日历，并追加保存V3.2指标批次。
+- 首版仅覆盖Return_N、MA、MACD、波动率和最大回撤；Source验证前不接入评分。
