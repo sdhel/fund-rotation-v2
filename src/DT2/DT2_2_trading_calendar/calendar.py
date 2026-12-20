@@ -418,10 +418,13 @@ def _invalidate_calendar_audits(
                VALUES (?,?,?,?,?,?,?,?,?)""",
             (action, version_id, batch_id, code, trade_date, quality, reason, batch_version, now),
         )
+        reset_calendar_decision = str(quality) != "INVALID" or str(reason) == "DATE_NOT_EXCHANGE_TRADING_DAY"
+        next_status = "PENDING_CALENDAR" if reset_calendar_decision else "INVALID"
+        next_reason = f"CALENDAR_VERSION_{action}" if reset_calendar_decision else reason
         conn.execute(
-            """UPDATE quote_ingestion_records SET indicator_quality_status='PENDING_CALENDAR',
+            """UPDATE quote_ingestion_records SET indicator_quality_status=?,
                indicator_quality_reason=? WHERE batch_id=? AND code=? AND trade_date=?""",
-            (f"CALENDAR_VERSION_{action}", batch_id, code, trade_date),
+            (next_status, next_reason, batch_id, code, trade_date),
         )
         conn.execute(
             "UPDATE quote_ingestion_batches SET quality_status='PENDING_CALENDAR' WHERE batch_id=?",
@@ -444,21 +447,39 @@ def _invalidate_calendar_audits(
                    VALUES (?,?,?,?,?,?,?,?,?)""",
                 (action, version_id, batch_id, code, trade_date, quality, reason, batch_version, now),
             )
+            reset_calendar_decision = str(quality) != "INVALID" or str(reason) == "DATE_NOT_EXCHANGE_TRADING_DAY"
+            next_status = "PENDING_CALENDAR" if reset_calendar_decision else "INVALID"
+            next_reason = f"CALENDAR_VERSION_{action}" if reset_calendar_decision else reason
             conn.execute(
-                """UPDATE index_quote_ingestion_records SET quality_status='PENDING_CALENDAR',
-                   quality_reason=? WHERE batch_id=? AND index_code=? AND trade_date=?""",
-                (f"CALENDAR_VERSION_{action}", batch_id, code, trade_date),
+                """UPDATE index_quote_ingestion_records SET quality_status=?,quality_reason=?
+                   WHERE batch_id=? AND index_code=? AND trade_date=?""",
+                (next_status, next_reason, batch_id, code, trade_date),
             )
             conn.execute(
                 "UPDATE index_quote_ingestion_batches SET quality_status='PENDING_CALENDAR' WHERE batch_id=?",
                 (batch_id,),
             )
-            conn.execute(
-                """UPDATE daily_index_quotes SET quality_status='PENDING_CALENDAR',
-                   quality_reason=? WHERE index_code=? AND trade_date=?""",
-                (f"CALENDAR_VERSION_{action}", code, trade_date),
-            )
             affected += 1
+        if index_rows:
+            for code, trade_date in sorted({(str(row[1]), str(row[2])) for row in index_rows}):
+                statuses = conn.execute(
+                    """SELECT quality_status,quality_reason FROM index_quote_ingestion_records
+                       WHERE index_code=? AND trade_date=?""", (code, trade_date)
+                ).fetchall()
+                if any(str(row[0]) == "INVALID" for row in statuses):
+                    main_status = "INVALID"
+                    main_reason = next((str(row[1]) for row in statuses
+                                        if str(row[0]) == "INVALID" and row[1]),
+                                       "INDEX_SOURCE_OR_CALENDAR_INVALID")
+                elif any(str(row[0]) != "VALID" for row in statuses):
+                    main_status, main_reason = "PENDING_CALENDAR", f"CALENDAR_VERSION_{action}"
+                else:
+                    main_status, main_reason = "VALID", None
+                conn.execute(
+                    """UPDATE daily_index_quotes SET quality_status=?,quality_reason=?
+                       WHERE index_code=? AND trade_date=?""",
+                    (main_status, main_reason, code, trade_date),
+                )
     return affected
 
 
