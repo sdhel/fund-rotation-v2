@@ -150,10 +150,18 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
     if not needs_quotes and not needs_records:
         return
 
+    before_counts = {
+        "daily_index_quotes": int(conn.execute(
+            "SELECT COUNT(*) FROM daily_index_quotes"
+        ).fetchone()[0]),
+        "index_quote_ingestion_records": int(conn.execute(
+            "SELECT COUNT(*) FROM index_quote_ingestion_records"
+        ).fetchone()[0]),
+    }
     conn.commit()
     conn.execute("PRAGMA foreign_keys=OFF")
-    conn.execute("BEGIN")
     try:
+        conn.execute("BEGIN IMMEDIATE")
         if needs_quotes:
             conn.execute("""
                 CREATE TABLE daily_index_quotes_new (
@@ -210,12 +218,28 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
                 CREATE INDEX IF NOT EXISTS idx_index_quote_audit_lookup
                 ON index_quote_ingestion_records(index_code,trade_date,created_at)
             """)
+        after_counts = {
+            "daily_index_quotes": int(conn.execute(
+                "SELECT COUNT(*) FROM daily_index_quotes"
+            ).fetchone()[0]),
+            "index_quote_ingestion_records": int(conn.execute(
+                "SELECT COUNT(*) FROM index_quote_ingestion_records"
+            ).fetchone()[0]),
+        }
+        if before_counts != after_counts:
+            raise RuntimeError(
+                f"index quote migration row-count mismatch: before={before_counts}, after={after_counts}"
+            )
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
+
+    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if fk_errors:
+        raise RuntimeError(f"index quote migration foreign-key check failed: {fk_errors[:10]}")
 
 
 def upsert_index_master(
