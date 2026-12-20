@@ -111,6 +111,7 @@ def main() -> None:
     conn = connect()
     try:
         initialize_trading_calendar_schema(conn)
+        conn.commit()
         if args.command == "import":
             if not args.source_document.is_file() or not args.csv.is_file():
                 raise FileNotFoundError("官方公告原件或日历CSV文件不存在")
