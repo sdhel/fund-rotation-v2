@@ -1,3 +1,5 @@
+name: indicator-v32-tests
+on:
   push:
     branches: [main]
     paths:
