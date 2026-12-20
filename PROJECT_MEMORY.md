@@ -275,3 +275,15 @@ git pull --ff-only
 - 指数主表为`index_master`，日线为`daily_index_quotes`；独立审计表为`index_quote_ingestion_batches`、`index_quote_ingestion_records`、`index_quote_ingestion_rejections`。不写ETF的`daily_quotes`。
 - 指数只保存OHLC，成交量/换手率/成交额不作为必需指标字段。新行情保持`PENDING_CALENDAR`，待A股与港股各自交易日历审查；腾讯数据不应误称为交易所官方原始文件。
 - 首版程序及离线测试已加入GitHub；Source端真实采集、全量测试和数据库数据核对尚待执行。生产目录`/opt/fund_rotation`保持不动。
+
+
+## 2026-12-20 ETF与INDEX技术指标共用计算层重构
+
+- GitHub main基线：`9d4516e95ad99ae19836ba781d0bfc6140ee4395`。
+- `runner.py`将ETF与INDEX共有的逐日价格批量计算编排抽取为`_calculate_shared_price_batch()`，共用Return_N、MA、MACD、波动率和最大回撤；ETF通过可选参数额外计算AverageAmount，INDEX不传入成交额。
+- ETF/INDEX各自入口仍保留独立标的类型、价格口径及OHLC质量闸门；ETF成交量/成交额要求未放宽，INDEX仍允许volume/amount为空。
+- `specialized.py`的KDJ、RSI、MACD、BOLL、ATR、波动率交易日适配器新增可选`instrument_type`，默认ETF以保持既有调用兼容；指数必须显式传入INDEX。平均成交额及公司行为处理仍是ETF专属。
+- 新增INDEX适配器缺少成交量/成交额测试，以及ETF/INDEX在相同OHLC价格序列下共用批量指标值一致性测试。
+- 文档同步更新：`doc/细分3_计算指标/细分3.0 DT3指标计算辅助模块设计说明.md`、`细分3.1 指标计算模块V3.2实现说明.md`。
+- 本次不改正式V3.2参数，不擅自将KDJ/RSI/BIAS/BOLL/ATR加入正式评分或INDEX批量结果。INDEX正式数据库入口、独立行情来源审计、市场日历闸门和原子保存仍待实现。
+- 本次代码尚未在Source服务器执行compileall和全量unittest；GitHub提交不等于Source验证通过。生产目录`/opt/fund_rotation`保持不动。

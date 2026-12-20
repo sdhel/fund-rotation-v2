@@ -14,16 +14,20 @@ from .core import (
 from .quality import BarQuality, validate_ohlcv_sessions
 
 
-def _quality(bars: Sequence[OHLCBar]) -> list[BarQuality]:
-    return validate_ohlcv_sessions(bars, "ETF")
+def _quality(
+    bars: Sequence[OHLCBar],
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
+) -> list[BarQuality]:
+    return validate_ohlcv_sessions(bars, instrument_type)
 
 
 def rsi_exchange_sessions(
     bars: Sequence[OHLCBar], rsi_period: int,
     smoothing_method: Literal["SMA", "EMA", "WILDER"],
     initialization_method: str,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> list[Result]:
-    quality = _quality(bars)
+    quality = _quality(bars, instrument_type)
     closes: list[float | None] = [
         float(bar.close) if item.valid and bar.close is not None else None
         for bar, item in zip(bars, quality)
@@ -35,9 +39,10 @@ def rsi_exchange_sessions(
 def macd_exchange_sessions(
     bars: Sequence[OHLCBar], fast_period: int, slow_period: int,
     signal_period: int, hist_multiplier: float, warmup_period: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> dict[str, list[Result]]:
     """Preserve MACD recursion across gaps but never calculate histogram delta across a gap."""
-    quality = _quality(bars)
+    quality = _quality(bars, instrument_type)
     valid_indices = [i for i, item in enumerate(quality) if item.valid]
     closes = [float(bars[i].close) for i in valid_indices if bars[i].close is not None]
     compact = macd(closes, fast_period, slow_period, signal_period, hist_multiplier, warmup_period)
@@ -61,9 +66,13 @@ def macd_exchange_sessions(
 def kdj_exchange_sessions(
     bars: Sequence[OHLCBar], rsv_period: int, k_smoothing: int,
     d_smoothing: int, initial_k: float, initial_d: float,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> dict[str, list[Result]]:
-    _quality(bars)
-    return kdj(bars, rsv_period, k_smoothing, d_smoothing, initial_k, initial_d)
+    _quality(bars, instrument_type)
+    return kdj(
+        bars, rsv_period, k_smoothing, d_smoothing, initial_k, initial_d,
+        instrument_type,
+    )
 
 
 def atr_exchange_sessions(
@@ -72,16 +81,21 @@ def atr_exchange_sessions(
     initialization_method: str,
     first_tr_policy: Literal["HIGH_LOW_RANGE", "INVALID"],
     warmup_period: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> list[Result]:
-    _quality(bars)
-    return atr(bars, atr_period, smoothing_method, initialization_method, first_tr_policy, warmup_period)
+    _quality(bars, instrument_type)
+    return atr(
+        bars, atr_period, smoothing_method, initialization_method,
+        first_tr_policy, warmup_period, instrument_type,
+    )
 
 
 def volatility_exchange_sessions(
     bars: Sequence[OHLCBar], n: int, annualization_factor: float, ddof: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> Result:
-    _quality(bars)
-    return volatility(bars, n, annualization_factor, ddof)
+    _quality(bars, instrument_type)
+    return volatility(bars, n, annualization_factor, ddof, instrument_type)
 
 
 def average_amount_exchange_sessions(bars: Sequence[OHLCBar], n: int) -> Result:
@@ -96,10 +110,11 @@ def average_amount_exchange_sessions(bars: Sequence[OHLCBar], n: int) -> Result:
 def bollinger_exchange_sessions(
     bars: Sequence[OHLCBar], period: int,
     ma_method: Literal["SMA", "EMA"], band_multiplier: float, std_ddof: int,
+    instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> dict[str, Result]:
     if isinstance(period, bool) or not isinstance(period, int) or period <= 0:
         raise ValueError("period must be a positive integer")
-    quality = _quality(bars)
+    quality = _quality(bars, instrument_type)
     if len(bars) < period or not all(item.valid for item in quality[-period:]):
         missing = Result(None, "INSUFFICIENT", "last N exchange sessions are not all valid", min(len(bars), period))
         return {"mid": missing, "std": missing, "upper": missing, "lower": missing}

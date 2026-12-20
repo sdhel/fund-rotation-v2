@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Mapping, Sequence
+from typing import Literal, Mapping, Sequence
 
 from .core import (
     OHLCBar, Result, average_amount, macd, max_drawdown, return_n, ma_n, volatility,

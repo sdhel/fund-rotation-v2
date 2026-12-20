@@ -6,8 +6,14 @@ from datetime import date, timedelta
 from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, volatility
 from src.DT3.DT3_1_indicators.repository import IndicatorRun
 from src.DT3.DT3_1_indicators.runner import (
-    IndexTechnicalConfig, IndexTechnicalInput, MACDConfig,
+    FormalTechnicalConfig, IndexTechnicalConfig, IndexTechnicalInput,
+    MACDConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked,
     _calculate_index_technical_batch_unchecked,
+)
+from src.DT3.DT3_1_indicators.specialized import (
+    atr_exchange_sessions, bollinger_exchange_sessions,
+    kdj_exchange_sessions, macd_exchange_sessions,
+    rsi_exchange_sessions, volatility_exchange_sessions,
 )
 
 
@@ -47,6 +53,74 @@ class IndexTechnicalRunnerTests(unittest.TestCase):
         self.assertEqual(kdj_out["rsv"][-1].status, "VALID")
         atr_out = atr(self.bars, 3, "SMA", "ROLLING_WINDOW", "HIGH_LOW_RANGE", 3, "INDEX")
         self.assertEqual(atr_out[-1].status, "VALID")
+
+
+    def test_index_exchange_session_adapters_accept_missing_turnover(self) -> None:
+        self.assertEqual(
+            volatility_exchange_sessions(self.bars, 2, 252.0, 0, "INDEX").status,
+            "VALID",
+        )
+        self.assertEqual(
+            kdj_exchange_sessions(self.bars, 3, 3, 3, 50.0, 50.0, "INDEX")["k"][-1].status,
+            "VALID",
+        )
+        self.assertEqual(
+            atr_exchange_sessions(
+                self.bars, 3, "SMA", "ROLLING_WINDOW",
+                "HIGH_LOW_RANGE", 3, "INDEX",
+            )[-1].status,
+            "VALID",
+        )
+        self.assertEqual(
+            rsi_exchange_sessions(
+                self.bars, 3, "WILDER", "FIRST_N_CHANGE_SMA", "INDEX",
+            )[-1].status,
+            "VALID",
+        )
+        self.assertEqual(
+            bollinger_exchange_sessions(
+                self.bars, 3, "SMA", 2.0, 0, "INDEX",
+            )["mid"].status,
+            "VALID",
+        )
+        self.assertEqual(
+            macd_exchange_sessions(
+                self.bars, 2, 3, 2, 2.0, 4, "INDEX",
+            )["hist"][-1].status,
+            "VALID",
+        )
+
+    def test_etf_and_index_shared_price_batch_results_match(self) -> None:
+        etf_bars = [
+            OHLCBar(
+                bar.session, bar.open, bar.high, bar.low, bar.close, 1000.0, 50000.0,
+            )
+            for bar in self.bars
+        ]
+        etf_run = IndicatorRun(
+            "etf-run", "etf-batch", "510720", "ETF", "2026-01-12", {}, {},
+        )
+        etf_config = FormalTechnicalConfig(
+            self.config.return_periods, self.config.ma_periods, self.config.macd,
+            self.config.volatility_period, self.config.annualization_factor,
+            self.config.volatility_ddof, self.config.drawdown_period,
+            3, "CNY",
+        )
+        etf_rows = _calculate_etf_technical_batch_unchecked(TechnicalInput(
+            etf_run, etf_bars, self.refs, "cash-dividend-adjusted", etf_config,
+        ))
+        index_rows = _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
+            self.run, self.bars, self.refs, "official-index-price", self.config,
+        ))
+        etf_values = {
+            (row.trade_date, row.indicator_name): row.result.value
+            for row in etf_rows if not row.indicator_name.startswith("average_amount")
+        }
+        index_values = {
+            (row.trade_date, row.indicator_name): row.result.value
+            for row in index_rows
+        }
+        self.assertEqual(etf_values, index_values)
 
     def test_index_runner_rejects_etf_run_and_wrong_price_basis(self) -> None:
         etf_run = IndicatorRun("r", "b", "510720", "ETF", "2026-01-12", {}, {})
