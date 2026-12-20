@@ -55,7 +55,7 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS exchange_calendar_days (
             version_id TEXT NOT NULL REFERENCES exchange_calendar_versions(version_id),
-            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE')),
+            exchange TEXT NOT NULL CHECK (exchange IN ('SSE','SZSE','HKEX')),
             calendar_date TEXT NOT NULL,
             is_trading_day INTEGER NOT NULL CHECK (is_trading_day IN (0,1)),
             PRIMARY KEY(version_id, calendar_date)

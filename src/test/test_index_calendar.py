@@ -50,7 +50,7 @@ class IndexCalendarTests(unittest.TestCase):
         ]
 
     def _import(self, exchange: str, version: str) -> str:
-        host = "https://www.hkex.com.hk/Services/Trading/Securities/Overview/Trading-Hours" if exchange == "HKEX" else "https://www.sse.com.cn/"
+        host = "https://www.hkex.com.hk/" if exchange == "HKEX" else "https://www.sse.com.cn/"
         return import_official_calendar(
             self.conn,
             exchange=exchange,
