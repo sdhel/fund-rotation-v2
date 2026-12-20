@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 EXCHANGE_HOSTS = {
     "SSE": ("sse.com.cn",),
-        "HKEX": ("hkex.com.hk",),
+    "HKEX": ("hkex.com.hk",),
 }
 CALENDAR_STATUSES = {"PENDING_REVIEW", "VERIFIED", "SUPERSEDED", "REVOKED"}
 
