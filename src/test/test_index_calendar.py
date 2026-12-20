@@ -221,6 +221,62 @@ class IndexCalendarTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(final, ("VALID", None))
 
+    def test_legacy_szse_calendar_data_stops_migration_without_deletion(self) -> None:
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute("""
+            CREATE TABLE etf_master (
+                code TEXT PRIMARY KEY, name TEXT, category TEXT, status TEXT
+            )
+        """)
+        legacy.execute("""
+            CREATE TABLE exchange_calendar_versions (
+                version_id TEXT PRIMARY KEY,
+                exchange TEXT NOT NULL CHECK(exchange IN ('SSE','SZSE')),
+                version_name TEXT NOT NULL, valid_from TEXT NOT NULL, valid_to TEXT NOT NULL,
+                source_url TEXT NOT NULL, source_document_name TEXT NOT NULL,
+                source_document_sha256 TEXT NOT NULL, imported_at TEXT NOT NULL,
+                verified_by TEXT, verification_note TEXT,
+                status TEXT NOT NULL CHECK(status IN ('PENDING_REVIEW','VERIFIED','SUPERSEDED','REVOKED')),
+                UNIQUE(exchange,version_name), CHECK(valid_from<=valid_to)
+            )
+        """)
+        legacy.execute("""
+            CREATE TABLE exchange_calendar_days (
+                version_id TEXT NOT NULL REFERENCES exchange_calendar_versions(version_id),
+                exchange TEXT NOT NULL CHECK(exchange IN ('SSE','SZSE')),
+                calendar_date TEXT NOT NULL,
+                is_trading_day INTEGER NOT NULL CHECK(is_trading_day IN (0,1)),
+                PRIMARY KEY(version_id,calendar_date)
+            )
+        """)
+        legacy.execute("""
+            INSERT INTO exchange_calendar_versions
+            (version_id,exchange,version_name,valid_from,valid_to,source_url,
+             source_document_name,source_document_sha256,imported_at,status)
+            VALUES ('old-szse','SZSE','SZSE-old','2026-12-14','2026-12-14',
+                    'https://www.szse.cn/','old.pdf',?, '2026-12-01T00:00:00Z','VERIFIED')
+        """, ("d" * 64,))
+        legacy.execute("""
+            INSERT INTO exchange_calendar_days
+            VALUES ('old-szse','SZSE','2026-12-14',1)
+        """)
+        legacy.commit()
+
+        with self.assertRaisesRegex(RuntimeError, "SZSE calendar data exists"):
+            initialize_trading_calendar_schema(legacy)
+
+        self.assertEqual(
+            legacy.execute("SELECT COUNT(*) FROM exchange_calendar_versions").fetchone()[0], 1
+        )
+        self.assertEqual(
+            legacy.execute("SELECT COUNT(*) FROM exchange_calendar_days").fetchone()[0], 1
+        )
+        self.assertEqual(
+            legacy.execute("SELECT exchange FROM exchange_calendar_versions").fetchone()[0],
+            "SZSE",
+        )
+        legacy.close()
+
     def test_hkex_import_rejects_non_hkex_domain(self) -> None:
         with self.assertRaises(ValueError):
             import_official_calendar(
