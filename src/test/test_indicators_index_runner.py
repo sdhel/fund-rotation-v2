@@ -40,12 +40,12 @@ class IndexTechnicalRunnerTests(unittest.TestCase):
 
     def test_index_price_indicators_accept_missing_turnover(self) -> None:
         observations = _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
-            self.run, self.bars, self.refs, "official-index-price", self.config,
+            self.run, self.bars, self.refs, "unadjusted-index-price", self.config,
         ))
         self.assertTrue(observations)
         self.assertTrue(any(x.indicator_name == "return_1d" for x in observations))
         self.assertFalse(any(x.indicator_name.startswith("average_amount") for x in observations))
-        self.assertTrue(all(x.input_price_basis == "official-index-price" for x in observations))
+        self.assertTrue(all(x.input_price_basis == "unadjusted-index-price" for x in observations))
 
     def test_index_core_volatility_kdj_atr_do_not_require_turnover(self) -> None:
         self.assertEqual(volatility(self.bars, 2, 252.0, 0, "INDEX").status, "VALID")
@@ -110,7 +110,7 @@ class IndexTechnicalRunnerTests(unittest.TestCase):
             etf_run, etf_bars, self.refs, "cash-dividend-adjusted", etf_config,
         ))
         index_rows = _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
-            self.run, self.bars, self.refs, "official-index-price", self.config,
+            self.run, self.bars, self.refs, "unadjusted-index-price", self.config,
         ))
         etf_values = {
             (row.trade_date, row.indicator_name): row.result.value
@@ -126,7 +126,7 @@ class IndexTechnicalRunnerTests(unittest.TestCase):
         etf_run = IndicatorRun("r", "b", "510720", "ETF", "2026-01-12", {}, {})
         with self.assertRaises(ValueError):
             _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
-                etf_run, self.bars, self.refs, "official-index-price", self.config,
+                etf_run, self.bars, self.refs, "unadjusted-index-price", self.config,
             ))
         with self.assertRaises(ValueError):
             _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
