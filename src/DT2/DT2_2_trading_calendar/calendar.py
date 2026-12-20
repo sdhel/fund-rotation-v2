@@ -96,6 +96,50 @@ def initialize_trading_calendar_schema(conn: sqlite3.Connection) -> None:
     if "exchange" not in columns:
         conn.execute("ALTER TABLE etf_master ADD COLUMN exchange TEXT")
     _migrate_calendar_exchange_constraints(conn)
+    _initialize_calendar_source_documents(conn)
+
+
+def _initialize_calendar_source_documents(conn: sqlite3.Connection) -> None:
+    """Create multi-document provenance and backfill legacy primary sources."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS exchange_calendar_source_documents (
+            source_document_id TEXT PRIMARY KEY,
+            version_id TEXT NOT NULL REFERENCES exchange_calendar_versions(version_id),
+            document_type TEXT NOT NULL CHECK (document_type IN (
+                'PRIMARY_CALENDAR_SOURCE','ANNUAL_CALENDAR',
+                'SUPPLEMENTAL_NOTICE','INDEX_FEED_ARRANGEMENT','OTHER'
+            )),
+            document_year INTEGER CHECK (
+                document_year IS NULL OR document_year BETWEEN 1900 AND 2200
+            ),
+            source_url TEXT NOT NULL,
+            source_document_name TEXT NOT NULL,
+            source_document_sha256 TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            notes TEXT,
+            UNIQUE(version_id, source_document_sha256)
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_calendar_source_documents_version
+        ON exchange_calendar_source_documents(version_id, document_year, document_type)
+    """)
+    legacy_rows = conn.execute("""
+        SELECT version_id, source_url, source_document_name,
+               source_document_sha256, imported_at
+        FROM exchange_calendar_versions
+    """).fetchall()
+    for version_id, source_url, name, digest, imported_at in legacy_rows:
+        document_id = hashlib.sha256(
+            f"{version_id}|{str(digest).lower()}".encode("utf-8")
+        ).hexdigest()
+        conn.execute("""
+            INSERT OR IGNORE INTO exchange_calendar_source_documents
+            (source_document_id,version_id,document_type,document_year,source_url,
+             source_document_name,source_document_sha256,imported_at,notes)
+            VALUES (?,?,'PRIMARY_CALENDAR_SOURCE',NULL,?,?,?,?,?)
+        """, (document_id, version_id, source_url, name, digest, imported_at,
+              "Backfilled from the legacy calendar-version primary source fields."))
 
 
 def _migrate_calendar_exchange_constraints(conn: sqlite3.Connection) -> None:
@@ -241,13 +285,15 @@ def import_official_calendar(
     days: list[tuple[str, bool]],
     verified_by: str | None = None,
     verification_note: str | None = None,
+    source_documents: list[dict[str, object]] | None = None,
 ) -> str:
     """Import a complete daily calendar derived from an official exchange document.
 
-    The caller must compute SHA-256 from the downloaded official document.
-    A calendar is VERIFIED only when an operator supplies a reviewer and note.
-    Every calendar date in the declared range must be present; weekends/holidays
-    must be explicitly represented with is_trading_day=False.
+    The caller must compute SHA-256 from every downloaded official document.
+    The primary source is always recorded; supporting annual notices and feed
+    arrangements may be supplied through source_documents. A calendar is VERIFIED
+    only when an operator supplies a reviewer and note. Every date in range must
+    be present; weekends/holidays must be explicitly represented as False.
     """
     if exchange not in EXCHANGE_HOSTS:
         raise ValueError("exchange must be SSE or HKEX")
@@ -271,6 +317,57 @@ def import_official_calendar(
         not verified_by.strip() or not verification_note or not verification_note.strip()
     ):
         raise ValueError("verified_by and verification_note must be non-empty")
+
+    _initialize_calendar_source_documents(conn)
+    evidence_documents: list[dict[str, object]] = [{
+        "document_type": "PRIMARY_CALENDAR_SOURCE",
+        "document_year": None,
+        "source_url": source_url,
+        "source_document_name": source_document_name,
+        "source_document_sha256": source_document_sha256.lower(),
+        "notes": "Primary source document supplied to the calendar import command.",
+    }]
+    allowed_document_types = {
+        "ANNUAL_CALENDAR", "SUPPLEMENTAL_NOTICE",
+        "INDEX_FEED_ARRANGEMENT", "OTHER",
+    }
+    for item in source_documents or []:
+        if not isinstance(item, dict):
+            raise ValueError("each source document must be a mapping")
+        doc_type = str(item.get("document_type", "")).strip().upper()
+        doc_url = str(item.get("source_url", "")).strip()
+        doc_name = str(item.get("source_document_name", "")).strip()
+        digest = str(item.get("source_document_sha256", "")).strip().lower()
+        if doc_type not in allowed_document_types:
+            raise ValueError(f"unsupported source document type: {doc_type}")
+        if not _official_url(exchange, doc_url):
+            raise ValueError(f"source document URL must use the official {exchange} domain: {doc_url}")
+        if not doc_name:
+            raise ValueError("source_document_name is required for every source document")
+        if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+            raise ValueError(f"invalid SHA-256 for source document: {doc_name}")
+        raw_year = item.get("document_year")
+        try:
+            doc_year = None if raw_year in (None, "") else int(raw_year)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid document_year for {doc_name}") from exc
+        if doc_year is not None and not 1900 <= doc_year <= 2200:
+            raise ValueError(f"document_year out of range for {doc_name}")
+        evidence_documents.append({
+            "document_type": doc_type,
+            "document_year": doc_year,
+            "source_url": doc_url,
+            "source_document_name": doc_name,
+            "source_document_sha256": digest,
+            "notes": str(item.get("notes") or "").strip() or None,
+        })
+
+    seen_hashes: set[str] = set()
+    for item in evidence_documents:
+        digest = str(item["source_document_sha256"])
+        if digest in seen_hashes:
+            raise ValueError(f"duplicate source document SHA-256 in calendar import: {digest}")
+        seen_hashes.add(digest)
 
     normalized: dict[str, int] = {}
     for raw_day, is_open in days:
@@ -335,6 +432,21 @@ def import_official_calendar(
                 verified_by, verification_note, status,
             ),
         )
+        for document in evidence_documents:
+            document_digest = str(document["source_document_sha256"])
+            document_id = hashlib.sha256(
+                f"{version_id}|{document_digest}".encode("utf-8")
+            ).hexdigest()
+            conn.execute(
+                """INSERT INTO exchange_calendar_source_documents
+                   (source_document_id,version_id,document_type,document_year,source_url,
+                    source_document_name,source_document_sha256,imported_at,notes)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (document_id, version_id, document["document_type"],
+                 document["document_year"], document["source_url"],
+                 document["source_document_name"], document_digest, imported_at,
+                 document["notes"]),
+            )
         conn.executemany(
             """INSERT INTO exchange_calendar_days
             (version_id,exchange,calendar_date,is_trading_day)
