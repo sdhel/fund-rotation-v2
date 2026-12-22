@@ -1,9 +1,9 @@
-# 程序设计说明：`src/test/test_index_verified_runner.py`
+# 程序设计说明：`src/test/test_index_verified_dt3_1_7_runner.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-### `src/test/test_index_verified_runner.py`
+### `src/test/test_index_verified_dt3_1_7_runner.py`
 - 覆盖INDEX无日历依赖的有效行情、主表值不一致、审计副本冲突、payload异常、批次计数不一致和ETF入口拒绝。
 - 数量断言：INDEX输入bar数与审计明细、批次持久化计数核对。
 - 关联：DT3_2_index_indicators.py。
@@ -20,3 +20,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## DT3_1模块编号调整
+本文件关联的指标模块路径已按细分3.3第10.10节统一编号；本测试/入口的业务行为、测试断言和数据口径不因文件重命名改变。

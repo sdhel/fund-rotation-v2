@@ -1,12 +1,12 @@
-# 程序设计说明：`src/test/test_indicators_runner.py`
+# 程序设计说明：`src/test/test_indicators_dt3_1_7_runner.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-### `src/test/test_indicators_runner.py`
+### `src/test/test_indicators_dt3_1_7_runner.py`
 - 覆盖正式参数与V3.2配置一致、缺口/参数审计和来源引用必填。
 - 数量断言：输入日期数、计算观察数和缺口状态数分别断言。
-- 关联：runner.py、config_loader.py。
+- 关联：dt3_1_7_runner.py、dt3_1_10_config_loader.py。
 
 
 ## 修改前强制检查
@@ -20,3 +20,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## DT3_1模块编号调整
+本文件关联的指标模块路径已按细分3.3第10.10节统一编号；本测试的业务行为、断言和数据口径不因文件重命名改变。

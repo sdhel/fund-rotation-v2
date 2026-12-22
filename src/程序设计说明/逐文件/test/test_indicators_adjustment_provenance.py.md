@@ -1,12 +1,12 @@
-# 程序设计说明：`src/test/test_indicators_adjustment_provenance.py`
+# 程序设计说明：`src/test/test_indicators_dt3_1_6_adjustment_provenance.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-### `src/test/test_indicators_adjustment_provenance.py`
+### `src/test/test_indicators_dt3_1_6_adjustment_provenance.py`
 - 覆盖来源快照SHA、追加式约束、完整覆盖证据、分红/份额因子复算、前收盘引用、事件字段映射、来源冲突、份额基准链和as_of过滤。
 - 数量断言：快照数、coverage数、完整coverage数、可信事件数和冲突数逐层核对；0条事件不能证明完整历史。
-- 关联：adjustment_provenance.py。
+- 关联：dt3_1_6_adjustment_provenance.py。
 
 
 ## 修改前强制检查
@@ -65,3 +65,7 @@ GitHub Actions `indicator-v32-tests` 全部步骤成功：编译通过，全量1
 - Schema首次初始化对象数符合预期，二次初始化新增表/列/索引/触发器数均为0。
 - 只读coverage检查和正式事件读取前后各相关表行数一致。
 - 断言输入页数、保存页数、返回记录数、解析成功/失败、规范有效/无效、重复/唯一事件分别对账，不混淆计数单位。
+
+
+## DT3_1模块编号调整
+本文件关联的指标模块路径已按细分3.3第10.10节统一编号；本测试的业务行为、断言和数据口径不因文件重命名改变。

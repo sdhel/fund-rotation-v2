@@ -1,12 +1,12 @@
-# 程序设计说明：`src/test/test_indicators_verified_runner.py`
+# 程序设计说明：`src/test/test_indicators_verified_dt3_1_7_runner.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-### `src/test/test_indicators_verified_runner.py`
+### `src/test/test_indicators_verified_dt3_1_7_runner.py`
 - 覆盖ETF来源证据、主表一致性、重复审计冲突、无效成交量、审计payload、批次计数和as_of限制。
 - 数量断言：候选行情数、来源匹配数、有效bar数和最终阻断/放行数。
-- 关联：verified_runner.py。
+- 关联：verified_dt3_1_7_runner.py。
 
 
 ## 修改前强制检查
@@ -30,4 +30,8 @@
 - 无效行情、审计重复冲突、payload格式异常、批次数量不一致、来源身份错误及as_of不一致均阻断；
 - 阻断时不新增正式指标结果，核对相关表前后行数一致。
 
-本文件测试的是ETF行情入口边界，不代替 `test_indicators_adjustment_provenance.py` 对来源凭证和覆盖证明的专项测试。
+本文件测试的是ETF行情入口边界，不代替 `test_indicators_dt3_1_6_adjustment_provenance.py` 对来源凭证和覆盖证明的专项测试。
+
+
+## DT3_1模块编号调整
+本文件关联的指标模块路径已按细分3.3第10.10节统一编号；本测试的业务行为、断言和数据口径不因文件重命名改变。
