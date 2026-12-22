@@ -321,8 +321,8 @@ def main() -> None:
                     status = "EMPTY"
 
                 note = (
-                    "Tencent/AKShare DataFrame parsed; official calendar validation "
-                    "must be run separately."
+                    "Tencent/AKShare DataFrame parsed; quote quality and source audit "
+                    "determine indicator eligibility independently of exchange calendars."
                 )
                 _, count = save_quotes(
                     result.records,
@@ -382,7 +382,7 @@ def main() -> None:
     if stop_reason:
         print(f"[停止] {stop_reason}")
     print("注意：安全去重默认开启；--force仅用于人工复核。发现同日数据差异时保留旧行情并将新审计记录标记为INVALID，不自动覆盖。")
-    print("采集成功不等于行情质量VALID；采集后仍须单独运行日历核验和来源审计。")
+    print("采集成功不等于行情质量VALID；仍须通过OHLCV质量检查、来源哈希及主表一致性审计。")
 
 
 if __name__ == "__main__":
