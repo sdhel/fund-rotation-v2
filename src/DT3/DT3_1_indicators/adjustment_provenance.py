@@ -500,23 +500,41 @@ def verify_adjustment_calculation(
 
 def find_adjustment_event_conflicts(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
+    source_id: str | None = None,
 ) -> list[str]:
-    """Return event IDs with inconsistent source snapshots or computed factors."""
-    rows = conn.execute(
-        """SELECT event_id, COUNT(DISTINCT source_sha256) AS source_count,
-                  COUNT(DISTINCT calculation_sha256) AS calculation_count
-           FROM (
-             SELECT e.event_id, s.source_sha256, e.calculation_sha256
+    """Return source-local event IDs whose normalized business values disagree.
+
+    Raw snapshot hashes and calculation hashes are deliberately excluded:
+    distinct source documents or byte representations can normalize to the
+    same business event, and calculation hashes include source provenance.
+    """
+    sql = """SELECT e.event_id,s.source_id,e.event_date,e.announcement_date,
+                    e.normalized_value,e.share_basis,e.share_basis_before,
+                    e.share_basis_after,e.calculation_method,e.adjustment_factor
              FROM indicator_adjustment_verified_events e
              JOIN indicator_adjustment_event_sources s
                ON s.source_snapshot_id=e.source_snapshot_id
-             WHERE e.code=? AND e.event_type=?
-           )
-           GROUP BY event_id
-           HAVING source_count > 1 OR calculation_count > 1""",
-        (code,event_type),
-    ).fetchall()
-    return sorted(str(row[0]) for row in rows)
+             WHERE e.code=? AND e.event_type=?"""
+    params: list[object] = [code, event_type]
+    if source_id is not None:
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise ValueError("source_id must be a non-empty string when supplied")
+        sql += " AND s.source_id=?"
+        params.append(source_id)
+    sql += " ORDER BY s.source_id,e.event_id,e.verified_event_id"
+    rows = conn.execute(sql, tuple(params)).fetchall()
+
+    signatures: dict[tuple[str, str], set[tuple[object, ...]]] = {}
+    for row in rows:
+        event_id, row_source_id = str(row[0]), str(row[1])
+        signature = tuple(row[2:])
+        signatures.setdefault((row_source_id, event_id), set()).add(signature)
+    return sorted({
+        event_id
+        for (_, event_id), values in signatures.items()
+        if len(values) > 1
+    })
+
 
 def _complete_adjustment_coverage_candidates(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
@@ -630,7 +648,7 @@ def load_verified_adjustment_events(
                 f"{event_type} history coverage is incomplete for {code}"
             )
         conflicts = find_adjustment_event_conflicts(
-            conn, code=code, event_type=event_type,
+            conn, code=code, event_type=event_type, source_id=source_id,
         )
         if conflicts:
             raise ValueError(
@@ -661,8 +679,11 @@ def load_verified_adjustment_events(
              ON s.source_snapshot_id=e.source_snapshot_id
            WHERE e.code=? AND e.event_date>=? AND e.event_date<=?
              AND e.announcement_date<=?
+             AND ((e.event_type='CASH_DIVIDEND' AND s.source_id=?)
+               OR (e.event_type='SHARE_CHANGE' AND s.source_id=?))
            ORDER BY e.event_date,e.event_type,e.event_id,e.verified_event_id""",
-        (code, required_start, as_of_date, as_of_date),
+        (code, required_start, as_of_date, as_of_date,
+         dividend_source_id, share_change_source_id),
     ).fetchall()
 
     dividends_by_id: dict[str, tuple[object, ...]] = {}
