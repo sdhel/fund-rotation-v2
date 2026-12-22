@@ -12,7 +12,8 @@ import math
 from datetime import datetime
 from pathlib import Path
 
-from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_one, load_quote_history
+from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, load_quote_history
+from src.DT3.intraday_indicator_adapter import calculate_simulated_one
 from src.DT3.calculate_intraday_indicators import (
     IntradaySnapshot,
     build_simulated_quotes,
@@ -86,7 +87,7 @@ def run_simulation() -> int:
         raise RuntimeError(f"腾讯行情交易日期不一致：{sorted(trade_dates)}")
     trade_date: str = next(iter(trade_dates))
 
-    histories = load_quote_history()
+    histories = load_quote_history(include_invalid_rows=True)
     results: dict[str, list[IndicatorRecord]] = {}
     for code in codes:
         history = histories.get(code)
@@ -94,7 +95,7 @@ def run_simulation() -> int:
         if history is None or snapshot is None:
             raise RuntimeError(f"{code}缺少正式历史行情或模拟行情")
         simulated_quotes = build_simulated_quotes(code, history, snapshot, trade_date)
-        records: list[IndicatorRecord] = calculate_one(code, simulated_quotes)
+        records: list[IndicatorRecord] = calculate_simulated_one(code, simulated_quotes, trade_date)
         latest_records: list[IndicatorRecord] = [
             record for record in records if record[1] == trade_date
         ]
