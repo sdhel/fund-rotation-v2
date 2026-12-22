@@ -549,6 +549,35 @@ def has_complete_adjustment_coverage(
     return False
 
 
+def get_complete_adjustment_coverage_evidence(
+    conn: sqlite3.Connection, *, code: str, event_type: EventType,
+    source_id: str, required_start: str, required_end: str,
+) -> dict[str, object] | None:
+    """Return hash-verified evidence for a COMPLETE record covering the range."""
+    _valid_date(required_start, "required_start")
+    _valid_date(required_end, "required_end")
+    rows = conn.execute(
+        """SELECT covered_start,covered_end,status,source_supports_complete_history,
+                  evidence_json,evidence_sha256
+           FROM indicator_adjustment_coverage
+           WHERE code=? AND event_type=? AND source_id=?""",
+        (code,event_type,source_id),
+    ).fetchall()
+    for start,end,status,provider_complete,evidence_json,evidence_sha in rows:
+        if (
+            status == "COMPLETE" and provider_complete == 1
+            and start <= required_start and end >= required_end
+            and isinstance(evidence_json,str) and evidence_sha == _sha256(evidence_json)
+        ):
+            try:
+                payload=json.loads(evidence_json)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload,dict) and payload:
+                return payload
+    return None
+
+
 def load_verified_adjustment_events(
     conn: sqlite3.Connection, *, code: str, required_start: str,
     as_of_date: str, dividend_source_id: str, share_change_source_id: str,
@@ -585,6 +614,20 @@ def load_verified_adjustment_events(
             raise ValueError(
                 f"{event_type} history coverage is incomplete for {code}"
             )
+    share_coverage_evidence = get_complete_adjustment_coverage_evidence(
+        conn, code=code, event_type="SHARE_CHANGE",
+        source_id=share_change_source_id,
+        required_start=required_start, required_end=as_of_date,
+    )
+    initial_share_basis = (
+        share_coverage_evidence.get("initial_share_basis")
+        if share_coverage_evidence is not None else None
+    )
+    if not isinstance(initial_share_basis, str) or not initial_share_basis.strip():
+        raise ValueError(
+            "SHARE_CHANGE coverage evidence requires initial_share_basis "
+            "at required_start"
+        )
         conflicts = find_adjustment_event_conflicts(
             conn, code=code, event_type=event_type,
         )
@@ -671,24 +714,27 @@ def load_verified_adjustment_events(
             float(raw_value), inputs.get("share_basis_before"), inputs.get("share_basis_after"),
         ))
 
-    # Enforce a single continuous basis chain. The first event establishes
-    # its own opening basis; every later event must start at the prior closing basis.
+    # The coverage evidence anchors the basis at required_start. Every
+    # subsequent share change must continue that state; no event may invent
+    # its own opening basis.
     basis_events.sort(key=lambda item: (item[1], item[0]))
-    for previous, current in zip(basis_events, basis_events[1:]):
-        if previous[5] != current[4]:
+    active_basis = initial_share_basis
+    for item in basis_events:
+        if item[4] != active_basis:
             raise ValueError(
-                f"share-basis chain is discontinuous between {previous[0]} and {current[0]}"
+                f"share-basis chain is discontinuous at event {item[0]}"
             )
+        active_basis = item[5]
 
-    # A dividend's declared basis must equal the basis active on its ex-date.
+    # Reconstruct the basis active at each ex-date from the anchored state.
     for dividend in dividends:
-        active_basis = basis_events[0][4] if basis_events else None
+        active_basis = initial_share_basis
         for item in basis_events:
-            if item[1] <= dividend.ex_date.isoformat():
+            if item[1] < dividend.ex_date.isoformat():
                 active_basis = item[5]
             else:
                 break
-        if active_basis is not None and dividend.share_basis != active_basis:
+        if dividend.share_basis != active_basis:
             raise ValueError(
                 f"cash dividend share basis does not match active basis on {dividend.ex_date}"
             )
