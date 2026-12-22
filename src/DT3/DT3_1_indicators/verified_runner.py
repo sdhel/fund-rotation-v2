@@ -21,7 +21,9 @@ def _same_number(left: object, right: object) -> bool:
     if isinstance(left, bool) or isinstance(right, bool):
         return False
     try:
-        return float(left) == float(right)
+        left_number = float(left)
+        right_number = float(right)
+        return math.isfinite(left_number) and math.isfinite(right_number) and left_number == right_number
     except (TypeError, ValueError, OverflowError):
         return False
 
