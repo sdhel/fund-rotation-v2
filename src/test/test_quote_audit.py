@@ -51,8 +51,8 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertTrue(str(audit[0]).startswith("sha256:"))
         self.assertEqual(json.loads(audit[1])["code"], "510720")
-        self.assertEqual(audit[2], "PENDING_CALENDAR")
-        self.assertEqual(audit[3], "EXCHANGE_CALENDAR_NOT_VERIFIED")
+        self.assertEqual(audit[2], "VALID")
+        self.assertIsNone(audit[3])
         batch = self.conn.execute(
             """SELECT source_id, calendar_version, quality_status,
                       ingestion_status, raw_row_count, rejected_record_count
