@@ -170,6 +170,23 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 created_at="2026-12-22T10:01:00+08:00",
             )
 
+
+    def test_normalized_values_and_dates_must_match_source_payload(self) -> None:
+        self.save_snapshot(
+            "share-mismatch", "SHARE_CHANGE", "share-mismatch",
+            '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}',
+        )
+        with self.assertRaisesRegex(ValueError, "raw_value does not match"):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id="verified-mismatch", code="510720",
+                event_type="SHARE_CHANGE", event_id="share-mismatch",
+                source_snapshot_id="share-mismatch", event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=3.0,
+                raw_value_field="k", event_date_field="effective_date",
+                announcement_date_field="announcement_date",
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+
     def test_duplicate_event_with_different_source_hash_is_conflict(self) -> None:
         self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         self.save_snapshot("share-snap-b", "SHARE_CHANGE", "share-dup", '{"k":2.0,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
