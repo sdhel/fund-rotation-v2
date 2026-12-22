@@ -25,10 +25,10 @@ INGESTION_STATUSES = {"SUCCESS", "EMPTY", "PARTIAL", "FAILED"}
 class QuoteIngestionRecord:
     code: str
     trade_date: str
-    open: float
-    high: float
-    low: float
-    close: float
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
     volume: float | None
     amount: float | None
 
@@ -117,10 +117,14 @@ def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
         "low": record.low, "close": record.close,
     }
     for name, value in prices.items():
+        if value is None:
+            return "INVALID", f"MISSING_{name.upper()}"
         if not math.isfinite(value):
             return "INVALID", f"NON_FINITE_{name.upper()}"
         if value <= 0:
             return "INVALID", f"NON_POSITIVE_{name.upper()}"
+    assert record.open is not None and record.high is not None
+    assert record.low is not None and record.close is not None
     if record.high < max(record.open, record.low, record.close):
         return "INVALID", "INVALID_OHLC_HIGH"
     if record.low > min(record.open, record.high, record.close):
