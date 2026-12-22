@@ -15,6 +15,7 @@ from src.DT3.DT3_1_indicators.adjustment_provenance import (
     find_adjustment_event_conflicts,
     verify_adjustment_calculation,
     verify_previous_close_reference,
+    load_verified_adjustment_events,
 )
 
 
@@ -302,6 +303,64 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             find_adjustment_event_conflicts(self.conn, code="510720", event_type="SHARE_CHANGE"),
             ["share-dup"],
         )
+
+    def save_complete_coverage(self, event_type: str, source_id: str = "fund-manager") -> None:
+        evidence = '{"provider":"fund-manager","complete":true}'
+        save_adjustment_coverage(
+            self.conn, coverage_id="coverage-" + event_type,
+            code="510720", event_type=event_type, source_id=source_id,
+            covered_start="2020-01-01", covered_end="2026-12-22",
+            status="COMPLETE", source_supports_complete_history=True,
+            evidence_json=evidence, evidence_sha256=self.digest(evidence),
+            queried_at="2026-12-22T10:00:00+08:00",
+        )
+
+    def test_verified_event_loader_requires_both_complete_coverages(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        with self.assertRaisesRegex(ValueError, "SHARE_CHANGE history coverage is incomplete"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
+    def test_verified_event_loader_accepts_empty_complete_history(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        dividends, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(dividends, [])
+        self.assertEqual(shares, [])
+
+    def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        payload = '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+        save_event_source_snapshot(
+            self.conn, source_snapshot_id="other-source-snap", code="510720",
+            event_type="SHARE_CHANGE", event_id="other-source-event",
+            source_id="other-provider", source_document_id="notice-other",
+            raw_payload=payload, source_sha256=self.digest(payload),
+            captured_at="2026-12-22T10:00:00+08:00",
+        )
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="other-source-verified", code="510720",
+            event_type="SHARE_CHANGE", event_id="other-source-event",
+            source_snapshot_id="other-source-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        with self.assertRaisesRegex(ValueError, "source does not match"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
 
     def test_zero_event_rows_do_not_create_complete_coverage(self) -> None:
         self.assertFalse(has_complete_adjustment_coverage(
