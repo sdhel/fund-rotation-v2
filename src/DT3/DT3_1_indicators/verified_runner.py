@@ -1,4 +1,4 @@
-"""Database-enforced provenance and official-calendar gate for ETF indicators."""
+"""Database-enforced provenance and quote-quality gate for ETF indicators."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +10,6 @@ from typing import Mapping
 from .core import OHLCBar
 from .repository import IndicatorObservation, IndicatorRun
 from .runner import FormalTechnicalConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked
-from src.DT2.DT2_2_trading_calendar.calendar import CalendarValidation, validate_quote_calendar
 
 
 _QUOTE_FIELDS = ("open", "high", "low", "close", "volume", "amount")
@@ -35,7 +34,7 @@ def _verified_source_ref(
     audits = conn.execute(
         """SELECT r.source_record_ref,r.source_row_json,r.ingestion_validation,
                   r.indicator_quality_status,r.indicator_quality_reason,
-                  b.calendar_version,b.ingestion_status
+                  b.ingestion_status
            FROM quote_ingestion_records r
            JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.code=? AND r.trade_date=?
@@ -45,16 +44,10 @@ def _verified_source_ref(
     if not audits:
         return None
 
-    validation = validate_quote_calendar(conn, code, trade_date)
-    if validation.status != "VALID" or not validation.version_name:
-        return None
-
     refs: set[str] = set()
     normalized_rows: set[str] = set()
-    for ref, row_json, ingestion, quality, reason, calendar_version, batch_status in audits:
+    for ref, row_json, ingestion, quality, reason, batch_status in audits:
         if ingestion != "PASS" or quality != "VALID" or reason is not None:
-            return None
-        if calendar_version != validation.version_name:
             return None
         if batch_status not in {"SUCCESS", "PARTIAL"}:
             return None
@@ -84,21 +77,16 @@ def _verified_source_ref(
     return next(iter(refs))
 
 
-def _is_exchange_session(calendar: CalendarValidation) -> bool:
-    """Only a VALID official-calendar result represents an exchange session."""
-    return calendar.status == "VALID"
-
-
 def calculate_etf_technical_batch_from_db(
     conn: sqlite3.Connection,
     run: IndicatorRun,
     config: FormalTechnicalConfig,
     input_price_basis: str = "cash-dividend-adjusted",
 ) -> list[IndicatorObservation]:
-    """Load quote history from SQLite and enforce provenance/calendar checks.
+    """Load actual quote dates from SQLite and enforce provenance/quality checks.
 
-    Unverified, missing, conflicting, or revoked-calendar dates remain explicit
-    invalid gaps. The caller cannot supply/forge bars, quality flags, or source refs.
+    Dates without stored quotes create no bars. Existing rows with invalid or
+    inconsistent provenance remain blocked. The caller cannot forge bars or refs.
     """
     if run.instrument_type != "ETF":
         raise ValueError("this database gate currently accepts ETF inputs only")
@@ -120,9 +108,8 @@ def calculate_etf_technical_batch_from_db(
         code, trade_date, *values = row
         session = date.fromisoformat(str(trade_date))
         source_ref = _verified_source_ref(conn, str(code), str(trade_date), tuple(row))
-        calendar = validate_quote_calendar(conn, str(code), str(trade_date))
-        # Only an explicitly verified exchange-calendar session is a trading day.
-        is_exchange_session = _is_exchange_session(calendar)
+        # A stored quote date is a project trading date; provenance gates validity.
+        is_exchange_session = True
         bars.append(OHLCBar(
             session=session,
             open=values[0], high=values[1], low=values[2], close=values[3],
