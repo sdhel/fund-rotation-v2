@@ -660,7 +660,11 @@ def load_verified_adjustment_events(
         (code, required_start, as_of_date, as_of_date, share_change_source_id),
     ).fetchall()
     basis_events = []
+    seen_basis_event_ids: set[str] = set()
     for event_id,event_date,announcement_date,raw_value,inputs_json in share_rows:
+        if str(event_id) in seen_basis_event_ids:
+            continue
+        seen_basis_event_ids.add(str(event_id))
         inputs = json.loads(inputs_json)
         basis_events.append((
             str(event_id), str(event_date), str(announcement_date),
