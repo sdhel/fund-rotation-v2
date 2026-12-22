@@ -383,6 +383,7 @@ def verify_adjustment_calculation(
         """SELECT e.code,e.event_type,e.event_id,e.event_date,e.announcement_date,
                   e.normalized_value,e.share_basis,e.calculation_inputs_json,
                   e.calculation_method,e.adjustment_factor,e.calculation_sha256,
+                  e.share_basis_before,e.share_basis_after,
                   s.code,s.event_type,s.event_id,s.source_sha256,s.raw_payload
            FROM indicator_adjustment_verified_events e
            JOIN indicator_adjustment_event_sources s
@@ -396,6 +397,7 @@ def verify_adjustment_calculation(
         (
             code,event_type,event_id,event_date,announcement_date,normalized_value,
             share_basis,inputs_json,method,stored_factor,stored_hash,
+            stored_basis_before,stored_basis_after,
             source_code,source_type,source_event_id,source_hash,raw_payload,
         ) = row
         if (code,event_type,event_id) != (source_code,source_type,source_event_id):
@@ -465,6 +467,8 @@ def verify_adjustment_calculation(
             if not all(isinstance(v,str) and v.strip() for v in (before,after,before_field,after_field)):
                 return False
             if before == after or raw_source.get(before_field) != before or raw_source.get(after_field) != after:
+                return False
+            if (stored_basis_before, stored_basis_after) != (before, after):
                 return False
             if inputs.get("k_post_units_over_pre_units") != raw:
                 return False
@@ -672,7 +676,7 @@ def load_verified_adjustment_events(
 
     # A dividend's declared basis must equal the basis active on its ex-date.
     for dividend in dividends:
-        active_basis = None
+        active_basis = basis_events[0][4] if basis_events else None
         for item in basis_events:
             if item[1] <= dividend.ex_date.isoformat():
                 active_basis = item[5]
@@ -682,8 +686,6 @@ def load_verified_adjustment_events(
             raise ValueError(
                 f"cash dividend share basis does not match active basis on {dividend.ex_date}"
             )
-        if active_basis is None and basis_events and dividend.ex_date >= date.fromisoformat(basis_events[0][1]):
-            raise ValueError("cash dividend has no verifiable active share basis")
 
     shares = [
         ShareChangeEvent(
