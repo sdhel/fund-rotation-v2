@@ -27,6 +27,18 @@ class TencentIndexFrameTests(unittest.TestCase):
         self.assertEqual([x.trade_date for x in records],["2020-07-27"])
         self.assertEqual(rejections,[])
 
+    def test_missing_or_nonnumeric_ohlc_keeps_dated_invalid_observation(self) -> None:
+        frame = pd.DataFrame([{
+            "date": "2026-12-16", "open": 10, "high": None,
+            "low": 9, "close": "not-a-number",
+        }])
+        records, rejections = parse_tencent_index_frame("000300", frame, "20261201", "20261231")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].trade_date, "2026-12-16")
+        self.assertEqual(records[0].high, None)
+        self.assertEqual(records[0].close, None)
+        self.assertEqual(rejections, [])
+
     def test_rejects_out_of_range_and_duplicate_dates(self) -> None:
         frame=pd.DataFrame([
             {"date":"2019-12-31","open":10,"close":10,"high":11,"low":9},
