@@ -35,8 +35,14 @@ def save_adjustment_event_batch(
             raise ValueError("unsupported adjustment event type")
         if not item.event_id.strip() or not item.source_ref.strip():
             raise ValueError("event_id and source_ref are required")
-        if not math.isfinite(item.raw_value) or not math.isfinite(item.adjustment_factor):
-            raise ValueError("raw value and factor must be finite")
+        numeric_values = (item.raw_value, item.adjustment_factor)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in numeric_values
+        ):
+            raise ValueError("raw value and factor must be finite numeric values")
         if item.raw_value <= 0 or item.adjustment_factor <= 0:
             raise ValueError("raw value and factor must be positive")
         rows.append((
