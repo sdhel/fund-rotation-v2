@@ -137,6 +137,18 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
                 self.conn, self._run(), self.config,
             )
 
+    def test_batch_persisted_count_mismatch_blocks_calculation(self) -> None:
+        self._save_quotes()
+        self.conn.execute(
+            """UPDATE index_quote_ingestion_batches
+               SET persisted_record_count=persisted_record_count+1
+               WHERE index_code='000300'"""
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+
     def test_latest_date_must_have_a_quote(self) -> None:
         self._save_quotes()
         with self.assertRaisesRegex(ValueError, "latest loaded daily index quote date"):
