@@ -68,6 +68,8 @@ def _verified_source_ref(
             payload = json.loads(row_json)
         except (TypeError, json.JSONDecodeError):
             return None
+        if not isinstance(payload, dict):
+            return None
         if payload.get("code") != code or payload.get("trade_date") != trade_date:
             return None
         for index, field in enumerate(_QUOTE_FIELDS, start=2):
