@@ -3,6 +3,8 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
+import src.DT3.DT3_1_indicators as indicators_api
+
 from src.DT3.DT3_1_indicators.adjustment_repository import (
     AdjustmentAuditRecord, save_adjustment_event_batch,
 )
@@ -22,6 +24,10 @@ class AdjustmentAuditTests(unittest.TestCase):
         count = conn.execute("SELECT COUNT(*) FROM indicator_adjustment_events").fetchone()[0]
         self.assertEqual(count, 0)
         conn.close()
+
+    def test_legacy_writer_is_not_exported_from_indicators_package(self) -> None:
+        self.assertFalse(hasattr(indicators_api, "save_adjustment_event_batch"))
+        self.assertFalse(hasattr(indicators_api, "AdjustmentAuditRecord"))
 
     def test_empty_legacy_batch_is_also_disabled(self) -> None:
         conn = sqlite3.connect(":memory:")
