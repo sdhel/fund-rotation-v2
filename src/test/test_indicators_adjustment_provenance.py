@@ -380,6 +380,54 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         self.assertEqual(dividends, [])
         self.assertEqual(shares, [])
 
+
+    def test_share_basis_chain_accepts_continuous_events_and_rejects_break(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+
+        def add_share(event_id: str, verified_id: str, event_date: str,
+                      before: str, after: str) -> None:
+            payload = (
+                '{"k":2,"basis_before":"' + before + '","basis_after":"' + after
+                + '","effective_date":"' + event_date
+                + '","announcement_date":"2026-05-20"}'
+            )
+            snapshot_id = "snap-" + verified_id
+            self.save_snapshot(snapshot_id, "SHARE_CHANGE", event_id, payload)
+            save_verified_adjustment_event(
+                self.conn, verified_event_id=verified_id, code="510720",
+                event_type="SHARE_CHANGE", event_id=event_id,
+                source_snapshot_id=snapshot_id, event_date=event_date,
+                announcement_date="2026-05-20", raw_value=2.0,
+                raw_value_field="k", event_date_field="effective_date",
+                announcement_date_field="announcement_date",
+                share_basis_before=before, share_basis_after=after,
+                share_basis_before_field="basis_before",
+                share_basis_after_field="basis_after",
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+
+        add_share("share-a", "verified-a", "2026-06-01", "units-v1", "units-v2")
+        add_share("share-b", "verified-b", "2026-07-01", "units-v2", "units-v3")
+        _, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(len(shares), 2)
+
+        # A separate database state with a broken link must fail closed.
+        self.conn.execute("DELETE FROM indicator_adjustment_verified_events")
+        self.conn.execute("DELETE FROM indicator_adjustment_event_sources")
+        add_share("share-c", "verified-c", "2026-06-01", "units-v1", "units-v2")
+        add_share("share-d", "verified-d", "2026-07-01", "units-v9", "units-v3")
+        with self.assertRaisesRegex(ValueError, "share-basis chain is discontinuous"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
     def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
