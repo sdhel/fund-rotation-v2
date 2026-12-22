@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import json
+import math
 import sqlite3
 from datetime import date
 from typing import Literal
@@ -58,11 +58,6 @@ CREATE TRIGGER IF NOT EXISTS trg_adjustment_coverage_no_delete
 BEFORE DELETE ON indicator_adjustment_coverage
 BEGIN SELECT RAISE(ABORT, 'adjustment coverage records are append-only'); END;
 """
-
-
-def initialize_adjustment_provenance_schema(conn: sqlite3.Connection) -> None:
-    """Create additive append-only source and coverage audit tables."""
-    conn.executescript(SCHEMA)
 
 
 def _valid_date(value: str, field: str) -> None:
@@ -195,8 +190,10 @@ def save_verified_adjustment_event(
     conn: sqlite3.Connection, *, verified_event_id: str, code: str,
     event_type: EventType, event_id: str, source_snapshot_id: str,
     event_date: str, announcement_date: str, raw_value: float,
-    created_at: str, share_basis: str | None = None,
-    previous_close: float | None = None,
+    created_at: str, raw_value_field: str, event_date_field: str,
+    announcement_date_field: str, share_basis: str | None = None,
+    share_basis_field: str | None = None, previous_close: float | None = None,
+    previous_close_ref: str | None = None,
 ) -> float:
     """Verify source linkage and calculate the adjustment factor internally.
 
@@ -211,25 +208,43 @@ def save_verified_adjustment_event(
         raise ValueError("unsupported adjustment event type")
     _valid_date(event_date, "event_date")
     _valid_date(announcement_date, "announcement_date")
-    if announcement_date > event_date:
-        # Announcements may legally follow the event date; keep chronology
-        # validation out of this check. Only format is enforced here.
-        pass
+    if not all(isinstance(field, str) and field.strip() for field in (
+        raw_value_field, event_date_field, announcement_date_field
+    )):
+        raise ValueError("source field names for raw value and event dates are required")
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
         raise ValueError("raw_value must be finite numeric")
     raw = float(raw_value)
     if not math.isfinite(raw) or raw <= 0:
         raise ValueError("raw_value must be finite and positive")
     source = conn.execute(
-        """SELECT code,event_type,event_id,source_sha256
+        """SELECT code,event_type,event_id,source_sha256,raw_payload
            FROM indicator_adjustment_event_sources WHERE source_snapshot_id=?""",
         (source_snapshot_id,),
     ).fetchone()
     if source is None or tuple(source[:3]) != (code, event_type, event_id):
         raise ValueError("verified event must reference a matching source snapshot")
+    try:
+        raw_source = json.loads(source[4])
+    except (TypeError, json.JSONDecodeError):
+        raise ValueError("source payload must be JSON with auditable event fields") from None
+    if not isinstance(raw_source, dict):
+        raise ValueError("source payload must be a JSON object")
+    if raw_source.get(raw_value_field) != raw_value:
+        raise ValueError("raw_value does not match the linked source field")
+    if raw_source.get(event_date_field) != event_date:
+        raise ValueError("event_date does not match the linked source field")
+    if raw_source.get(announcement_date_field) != announcement_date:
+        raise ValueError("announcement_date does not match the linked source field")
     if event_type == "CASH_DIVIDEND":
         if not isinstance(share_basis, str) or not share_basis.strip():
             raise ValueError("cash dividend requires an explicit share_basis")
+        if not isinstance(share_basis_field, str) or not share_basis_field.strip():
+            raise ValueError("cash dividend requires a source share-basis field")
+        if raw_source.get(share_basis_field) != share_basis:
+            raise ValueError("share_basis does not match the linked source field")
+        if not isinstance(previous_close_ref, str) or not previous_close_ref.strip():
+            raise ValueError("cash dividend requires a verified previous-close reference")
         if isinstance(previous_close, bool) or not isinstance(previous_close, (int, float)):
             raise ValueError("cash dividend requires finite previous_close")
         close = float(previous_close)
@@ -239,15 +254,23 @@ def save_verified_adjustment_event(
         inputs = {
             "previous_close": close, "cash_per_unit": raw,
             "share_basis": share_basis, "source_sha256": source[3],
+            "previous_close_ref": previous_close_ref,
+            "raw_value_field": raw_value_field,
+            "event_date_field": event_date_field,
+            "announcement_date_field": announcement_date_field,
+            "share_basis_field": share_basis_field,
         }
         method = "CASH_DIVIDEND_PREVIOUS_CLOSE_V1"
     else:
-        if previous_close is not None or share_basis is not None:
+        if previous_close is not None or share_basis is not None or share_basis_field is not None or previous_close_ref is not None:
             raise ValueError("share change must not supply cash-dividend inputs")
         factor = 1.0 / raw
         inputs = {
             "k_post_units_over_pre_units": raw,
             "source_sha256": source[3],
+            "raw_value_field": raw_value_field,
+            "event_date_field": event_date_field,
+            "announcement_date_field": announcement_date_field,
         }
         method = "SHARE_CHANGE_INVERSE_K_V1"
     if not math.isfinite(factor) or factor <= 0:
