@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import unittest
 
@@ -64,6 +65,18 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
     def test_conflicting_duplicate_audit_copy_blocks_date(self) -> None:
         self._save_quote(1.004)
         self._save_quote(1.014)
+        with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
+            calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
+
+    def test_non_object_audit_payload_blocks_quote(self) -> None:
+        batch_id = self._save_quote()
+        row_json = "[]"
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            """UPDATE quote_ingestion_records
+               SET source_row_json=?, source_record_ref=? WHERE batch_id=?""",
+            (row_json, ref, batch_id),
+        )
         with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
             calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
 
