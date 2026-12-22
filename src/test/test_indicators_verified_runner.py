@@ -80,6 +80,15 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
             calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
 
+    def test_audit_outside_batch_date_range_blocks_quote(self) -> None:
+        batch_id = self._save_quote()
+        self.conn.execute(
+            "UPDATE quote_ingestion_batches SET requested_start='20261215' WHERE batch_id=?",
+            (batch_id,),
+        )
+        with self.assertRaisesRegex(ValueError, "no valid ETF trading sessions"):
+            calculate_etf_technical_batch_from_db(self.conn, self._run(), self.config)
+
     def test_wrong_source_identity_blocks_quote(self) -> None:
         batch_id = self._save_quote()
         self.conn.execute(
