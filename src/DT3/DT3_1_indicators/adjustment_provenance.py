@@ -614,6 +614,14 @@ def load_verified_adjustment_events(
             raise ValueError(
                 f"{event_type} history coverage is incomplete for {code}"
             )
+        conflicts = find_adjustment_event_conflicts(
+            conn, code=code, event_type=event_type,
+        )
+        if conflicts:
+            raise ValueError(
+                f"{event_type} event conflicts block adjustment: {','.join(conflicts)}"
+            )
+
     share_coverage_evidence = get_complete_adjustment_coverage_evidence(
         conn, code=code, event_type="SHARE_CHANGE",
         source_id=share_change_source_id,
@@ -628,13 +636,6 @@ def load_verified_adjustment_events(
             "SHARE_CHANGE coverage evidence requires initial_share_basis "
             "at required_start"
         )
-        conflicts = find_adjustment_event_conflicts(
-            conn, code=code, event_type=event_type,
-        )
-        if conflicts:
-            raise ValueError(
-                f"{event_type} event conflicts block adjustment: {','.join(conflicts)}"
-            )
 
     rows = conn.execute(
         """SELECT e.verified_event_id,e.event_type,e.event_id,e.event_date,
