@@ -1,8 +1,8 @@
 """Database-enforced INDEX technical-indicator entry point.
 
 The caller supplies only the run identity and an explicit parameter object.
-OHLC bars, source references, quality decisions, and exchange sessions are
-loaded and verified from the database; no caller-provided bars or flags enter.
+OHLC bars and source references are loaded from actual quote dates and verified
+against the database audit trail; no caller-provided bars or flags enter.
 """
 from __future__ import annotations
 
