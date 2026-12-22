@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import sqlite3
 from datetime import date
@@ -150,6 +151,140 @@ def save_adjustment_coverage(
          int(source_supports_complete_history),evidence_json,evidence_sha256,queried_at),
     )
 
+
+
+VERIFIED_EVENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS indicator_adjustment_verified_events (
+    verified_event_id TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('CASH_DIVIDEND','SHARE_CHANGE')),
+    event_id TEXT NOT NULL,
+    source_snapshot_id TEXT NOT NULL REFERENCES indicator_adjustment_event_sources(source_snapshot_id),
+    event_date TEXT NOT NULL,
+    announcement_date TEXT NOT NULL,
+    normalized_value REAL NOT NULL,
+    share_basis TEXT,
+    calculation_inputs_json TEXT NOT NULL,
+    calculation_method TEXT NOT NULL,
+    adjustment_factor REAL NOT NULL,
+    calculation_sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    CHECK (normalized_value > 0),
+    CHECK (adjustment_factor > 0),
+    CHECK (length(calculation_sha256) = 64),
+    CHECK (event_type != 'CASH_DIVIDEND' OR share_basis IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_adjustment_verified_event_identity
+    ON indicator_adjustment_verified_events(code,event_type,event_id);
+CREATE TRIGGER IF NOT EXISTS trg_adjustment_verified_events_no_update
+BEFORE UPDATE ON indicator_adjustment_verified_events
+BEGIN SELECT RAISE(ABORT, 'verified adjustment events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_adjustment_verified_events_no_delete
+BEFORE DELETE ON indicator_adjustment_verified_events
+BEGIN SELECT RAISE(ABORT, 'verified adjustment events are append-only'); END;
+"""
+
+
+def initialize_adjustment_provenance_schema(conn: sqlite3.Connection) -> None:
+    """Create additive append-only source, coverage, and verified-event tables."""
+    conn.executescript(SCHEMA)
+    conn.executescript(VERIFIED_EVENT_SCHEMA)
+
+
+def save_verified_adjustment_event(
+    conn: sqlite3.Connection, *, verified_event_id: str, code: str,
+    event_type: EventType, event_id: str, source_snapshot_id: str,
+    event_date: str, announcement_date: str, raw_value: float,
+    created_at: str, share_basis: str | None = None,
+    previous_close: float | None = None,
+) -> float:
+    """Verify source linkage and calculate the adjustment factor internally.
+
+    CASH_DIVIDEND raw_value is cash per unit on the declared share_basis;
+    previous_close must use that same basis. SHARE_CHANGE raw_value is k =
+    post-change units / pre-change units, matching core.py's convention.
+    """
+    required = (verified_event_id, code, event_id, source_snapshot_id, created_at)
+    if any(not isinstance(value, str) or not value.strip() for value in required):
+        raise ValueError("verified event identifiers and created_at are required")
+    if event_type not in {"CASH_DIVIDEND", "SHARE_CHANGE"}:
+        raise ValueError("unsupported adjustment event type")
+    _valid_date(event_date, "event_date")
+    _valid_date(announcement_date, "announcement_date")
+    if announcement_date > event_date:
+        # Announcements may legally follow the event date; keep chronology
+        # validation out of this check. Only format is enforced here.
+        pass
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+        raise ValueError("raw_value must be finite numeric")
+    raw = float(raw_value)
+    if not math.isfinite(raw) or raw <= 0:
+        raise ValueError("raw_value must be finite and positive")
+    source = conn.execute(
+        """SELECT code,event_type,event_id,source_sha256
+           FROM indicator_adjustment_event_sources WHERE source_snapshot_id=?""",
+        (source_snapshot_id,),
+    ).fetchone()
+    if source is None or tuple(source[:3]) != (code, event_type, event_id):
+        raise ValueError("verified event must reference a matching source snapshot")
+    if event_type == "CASH_DIVIDEND":
+        if not isinstance(share_basis, str) or not share_basis.strip():
+            raise ValueError("cash dividend requires an explicit share_basis")
+        if isinstance(previous_close, bool) or not isinstance(previous_close, (int, float)):
+            raise ValueError("cash dividend requires finite previous_close")
+        close = float(previous_close)
+        if not math.isfinite(close) or close <= raw:
+            raise ValueError("previous_close must be finite and exceed cash per unit")
+        factor = (close - raw) / close
+        inputs = {
+            "previous_close": close, "cash_per_unit": raw,
+            "share_basis": share_basis, "source_sha256": source[3],
+        }
+        method = "CASH_DIVIDEND_PREVIOUS_CLOSE_V1"
+    else:
+        if previous_close is not None or share_basis is not None:
+            raise ValueError("share change must not supply cash-dividend inputs")
+        factor = 1.0 / raw
+        inputs = {
+            "k_post_units_over_pre_units": raw,
+            "source_sha256": source[3],
+        }
+        method = "SHARE_CHANGE_INVERSE_K_V1"
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError("computed adjustment factor must be finite and positive")
+    inputs_json = json.dumps(inputs, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    calc_hash = _sha256(inputs_json + "|" + method + "|" + repr(factor))
+    conn.execute(
+        """INSERT INTO indicator_adjustment_verified_events
+        (verified_event_id,code,event_type,event_id,source_snapshot_id,event_date,
+         announcement_date,normalized_value,share_basis,calculation_inputs_json,
+         calculation_method,adjustment_factor,calculation_sha256,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (verified_event_id,code,event_type,event_id,source_snapshot_id,event_date,
+         announcement_date,raw,share_basis,inputs_json,method,factor,calc_hash,created_at),
+    )
+    return factor
+
+
+def find_adjustment_event_conflicts(
+    conn: sqlite3.Connection, *, code: str, event_type: EventType,
+) -> list[str]:
+    """Return event IDs with inconsistent source snapshots or computed factors."""
+    rows = conn.execute(
+        """SELECT event_id, COUNT(DISTINCT source_sha256) AS source_count,
+                  COUNT(DISTINCT calculation_sha256) AS calculation_count
+           FROM (
+             SELECT e.event_id, s.source_sha256, e.calculation_sha256
+             FROM indicator_adjustment_verified_events e
+             JOIN indicator_adjustment_event_sources s
+               ON s.source_snapshot_id=e.source_snapshot_id
+             WHERE e.code=? AND e.event_type=?
+           )
+           GROUP BY event_id
+           HAVING source_count > 1 OR calculation_count > 1""",
+        (code,event_type),
+    ).fetchall()
+    return sorted(str(row[0]) for row in rows)
 
 def has_complete_adjustment_coverage(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
