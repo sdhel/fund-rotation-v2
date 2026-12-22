@@ -1,16 +1,16 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/quality.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_10_config_loader.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/quality.py`
-- 职责：ETF/INDEX区分的OHLCV交易日输入质量检查。
-- 接口：`BarQuality`、`validate_ohlcv_sessions`。
-- 输入：OHLCBar序列和instrument_type。
-- 输出：逐日质量状态及原因。
-- 数量对账：输入bar数=VALID数+INVALID数（如存在其他状态须单列）；ETF检查成交量/成交额，INDEX价格类质量不要求ETF换手字段。
-- 风险：质量通过不代表来源审计通过。
-- 修改前检查：细分3.0、verified_runner和INDEX runner测试。
+## `src/DT3/DT3_1_indicators/dt3_1_10_config_loader.py`
+- 职责：加载并校验正式V3.2指标参数配置。
+- 接口：MACDParameters、VolatilityParameters、AmountParameters、ETFTechnicalParameters、`load_formal_technical_config`。
+- 输入：`config/indicator_parameters.json`。
+- 输出：经过周期/参数范围校验的正式配置对象。
+- 数量对账：配置节数、字段数、通过校验数、缺失/非法字段数；不处理行情记录。
+- 风险：不得自行填入未经用户确认的周期或阈值。
+- 修改前检查：细分3.1参数表、runner参数结构和配置测试。
 
 
 ## 修改前强制检查
@@ -24,3 +24,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_10_config_loader.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

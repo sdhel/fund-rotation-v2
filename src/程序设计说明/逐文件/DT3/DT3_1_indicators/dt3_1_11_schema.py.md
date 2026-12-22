@@ -1,9 +1,9 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/schema.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_11_schema.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/schema.py`
+## `src/DT3/DT3_1_indicators/dt3_1_11_schema.py`
 - 职责：协调初始化V3.2质量、指标、复权来源审计Schema。
 - 接口：`initialize_v32_schema(conn)`。
 - 输入：SQLite连接。
@@ -53,4 +53,8 @@
 4. 新表必须具备外键、唯一约束、必要索引及UPDATE/DELETE拒绝触发器；初始化幂等。
 5. 不删除/重建旧表，不回填旧BLOB，不修改既有记录。初始化测试应分别统计表、列、索引、触发器，第二次初始化新增对象数为0。
 
-本说明是设计目标，不代表Schema已经存在；修改schema.py前必须先读取provenance实现和所有相关测试。
+本说明是设计目标，不代表Schema已经存在；修改dt3_1_11_schema.py前必须先读取provenance实现和所有相关测试。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_11_schema.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

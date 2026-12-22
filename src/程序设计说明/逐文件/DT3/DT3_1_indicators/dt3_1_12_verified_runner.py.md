@@ -1,9 +1,9 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/verified_runner.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/verified_dt3_1_7_runner.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/verified_runner.py`
+## `src/DT3/DT3_1_indicators/verified_dt3_1_7_runner.py`
 - 职责：ETF数据库行情输入来源/质量闸门及正式指标入口。
 - 接口：`_verified_source_ref`、`calculate_etf_technical_batch_from_db`。
 - 输入：数据库连接、ETF代码、as_of日期、运行ID和正式参数。
@@ -38,3 +38,7 @@
 数量核对：候选行情数、有效行情数、正式来源事件行数、复算通过数、去重数、来源内冲突数、候选来源匹配/差异数和最终可放行数分别记录。只读读取前后数据库业务表行数应一致。
 
 当前正式ETF复权链路仍未接通；本设计修订不代表已开放正式指标计算。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_12_verified_runner.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

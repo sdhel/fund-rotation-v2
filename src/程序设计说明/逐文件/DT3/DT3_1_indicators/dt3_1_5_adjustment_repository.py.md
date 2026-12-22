@@ -1,16 +1,16 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/adjustment_repository.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/adjustment_dt3_1_3_repository.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/adjustment_repository.py`
+## `src/DT3/DT3_1_indicators/adjustment_dt3_1_3_repository.py`
 - 职责：现金分红和份额变动调整因子的旧式/兼容审计持久化入口；当前旧写入接口已受限/禁用，不能作为可信来源生成器。
 - 接口：AdjustmentAuditRecord、`save_adjustment_event_batch`。
 - 输入：调整事件审计记录。
 - 输出/副作用：历史调整审计Schema写入路径；当前公开写入行为以源码中的禁用保护为准。
 - 数量对账：尝试写入数、被拒绝数、实际保存数必须分别报告；禁用状态下实际新增应为0。
 - 风险：不得将调用方提供的因子直接当作可信复权证据。
-- 修改前检查：细分3.3、adjustment_provenance.py及legacy禁用测试。
+- 修改前检查：细分3.3、dt3_1_6_adjustment_provenance.py及legacy禁用测试。
 
 
 ## 修改前强制检查
@@ -28,9 +28,13 @@
 
 ## 2026-12-22 设计关联说明
 
-本文件只负责旧式兼容审计写入接口。多来源事件、原始BLOB凭证、覆盖证明及可信事件写入的目标设计见细分3.3第10节，实施入口属于 `adjustment_provenance.py` 和相应Schema，不应重新启用本文件中的旧写入函数。
+本文件只负责旧式兼容审计写入接口。多来源事件、原始BLOB凭证、覆盖证明及可信事件写入的目标设计见细分3.3第10节，实施入口属于 `dt3_1_6_adjustment_provenance.py` 和相应Schema，不应重新启用本文件中的旧写入函数。
 
 - `save_adjustment_event_batch` 必须继续明确拒绝写入；不得因新多来源模型而恢复调用方直接提交任意调整因子的能力。
 - 旧表及历史记录保留，不迁移、不覆盖、不删除。
 - 测试对账：写入尝试数、拒绝数、实际新增行数分开统计；当前禁用行为下新增行数必须为0。
 - 若未来确需移除旧接口，必须先检索所有调用方并更新本说明和对应测试设计。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_5_adjustment_repository.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

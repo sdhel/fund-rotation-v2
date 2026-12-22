@@ -1,9 +1,9 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/adjustment_provenance.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/adjustment_provenance.py`
+## `src/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py`
 - 职责：追加式保存原始来源快照、历史覆盖证明和可信规范事件，并独立复核因子。
 - 接口：快照保存、coverage保存/查询、previous close引用核验、可信事件保存、独立计算核验、冲突检测、可信事件加载。
 - 输入：来源ID、原始payload及SHA、事件字段映射、公告日期、事件日期、份额基准、前收盘引用、覆盖区间及证据。
@@ -118,3 +118,7 @@
 
 ### 修改前检查
 修改本文件前，必须重新读取细分3.3第10.9节、当前源码全文件、schema初始化入口、所有调用方和专项测试。设计未确认前不得改Python源码。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

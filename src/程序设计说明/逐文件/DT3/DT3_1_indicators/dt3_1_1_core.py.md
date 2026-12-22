@@ -1,16 +1,16 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/quality_repository.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_1_core.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/quality_repository.py`
-- 职责：追加式保存输入质量批次和逐日质量结论。
-- 接口：`InputQualityRecord`、`initialize_quality_schema`、`save_input_quality_batch`。
-- 输入：批次标识、逐日BarQuality记录。
-- 输出/副作用：SQLite质量审计表写入。
-- 数量对账：输入质量记录数、成功保存数、重复/拒绝数；批次计数必须与逐日审计明细可对账。
-- 风险：追加式审计不应覆盖历史质量判断。
-- 修改前检查：schema.py、DT0初始化和质量仓储测试。
+## `src/DT3/DT3_1_indicators/dt3_1_1_core.py`
+- 职责：无数据库/网络副作用的纯指标公式引擎。
+- 类型：Result、OHLCBar、DividendEvent、ShareChangeEvent。
+- 公式：Mean/STDEV/Return_N/MA/EMA/MACD/KDJ/RSI/BIAS/BOLL/ATR/波动率/最大回撤/平均成交额/基础分红和复权函数。
+- 输入输出：价格/OHLC/成交额/事件序列及显式周期参数，输出Result或计算序列。
+- 数量对账：输入序列长度、有效样本数、预热长度、输出状态/数值分别记录；无效输入不得被0替代。
+- 风险：纯函数不负责验证来源真实性；周期/平滑参数必须由调用方明确传入。
+- 修改前检查：细分3.1公式清单、所有调用适配器及V3.2公式测试。
 
 
 ## 修改前强制检查
@@ -24,3 +24,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_1_core.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

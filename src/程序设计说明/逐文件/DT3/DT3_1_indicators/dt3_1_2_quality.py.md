@@ -1,16 +1,16 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/specialized.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_2_quality.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/specialized.py`
-- 职责：将纯指标公式适配到有效交易日连续段，并执行复权事件完整性/份额基准验证。
-- 接口：MACD/KDJ/RSI/ATR/BOLL/波动率/平均成交额交易日适配器、`dividend_adjusted_prices_verified`、`dividend_yield_12m_current_share_basis`。
-- 输入：行情bar、逐日质量、指标周期、分红/份额事件和完整性证明。
-- 输出：按有效连续段计算的指标结果或严格失败。
-- 数量对账：原始bar数、VALID bar数、连续段数、重置/预热数、输出数；公司行为事件数需按类型、as_of过滤、份额基准验证结果分别统计。
-- 风险：同日分红与份额变化顺序不明时阻断；事件历史不完整不得复权。
-- 修改前检查：细分3.1、3.3和连续性/复权测试。
+## `src/DT3/DT3_1_indicators/dt3_1_2_quality.py`
+- 职责：ETF/INDEX区分的OHLCV交易日输入质量检查。
+- 接口：`BarQuality`、`validate_ohlcv_sessions`。
+- 输入：OHLCBar序列和instrument_type。
+- 输出：逐日质量状态及原因。
+- 数量对账：输入bar数=VALID数+INVALID数（如存在其他状态须单列）；ETF检查成交量/成交额，INDEX价格类质量不要求ETF换手字段。
+- 风险：质量通过不代表来源审计通过。
+- 修改前检查：细分3.0、verified_runner和INDEX runner测试。
 
 
 ## 修改前强制检查
@@ -24,3 +24,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_2_quality.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。

@@ -1,16 +1,16 @@
-# 程序设计说明：`src/DT3/DT3_1_indicators/runner.py`
+# 程序设计说明：`src/DT3/DT3_1_indicators/dt3_1_3_repository.py`
 
 > 扫描基准：main `38d915a`；本说明对应一个且仅一个Python文件。  
 > 本文是实现级说明；业务规则以`doc/`对应主设计为准。
 
-## `src/DT3/DT3_1_indicators/runner.py`
-- 职责：在已提供数据和参数下编排ETF/INDEX批量纯计算，不自行加载数据库或网络数据。
-- 接口：MACDConfig、FormalTechnicalConfig、TechnicalInput、IndexTechnicalConfig、IndexTechnicalInput及对应内部批量计算器。
-- 输入：有效/带状态的行情样本、运行身份和显式参数。
-- 输出：IndicatorObservation列表及运行元数据。
-- 数量对账：输入日期数、有效段数、预热日期数、可计算指标数、不可计算状态数和观察结果数分别统计；不同指标的结果条数不能简单视为行情bar数。
-- 风险：unchecked内部函数不能绕过正式来源闸门作为生产入口。
-- 修改前检查：core.py、quality.py、specialized.py及指标runner测试。
+## `src/DT3/DT3_1_indicators/dt3_1_3_repository.py`
+- 职责：追加式保存指标运行批次、指标观察结果和公式版本。
+- 接口：IndicatorRun、IndicatorObservation、`initialize_indicator_schema`、`save_indicator_batch`。
+- 输入：运行身份、公式版本、参数、输入区间、来源引用和观察结果。
+- 输出/副作用：SQLite指标审计/结果表写入。
+- 数量对账：输入观察数、有效结果数、不可计算状态数、实际保存数和批次计数；保存数不得脱离结果明细计数。
+- 风险：追加式批次不覆盖历史；旧指标表不能被误当作V3.2结果。
+- 修改前检查：细分3.1、dt3_1_11_schema.py和repository测试。
 
 
 ## 修改前强制检查
@@ -24,3 +24,7 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## 2026-12-22 统一编号重命名
+源码目标路径：`src/DT3/DT3_1_indicators/dt3_1_3_repository.py`。本说明目标路径与源码同名；重命名仅调整模块路径，不改变本文件描述的函数行为、输入输出和副作用。
