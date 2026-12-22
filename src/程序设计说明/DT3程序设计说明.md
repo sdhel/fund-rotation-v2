@@ -8,7 +8,7 @@
 ## `src/DT3/DT3_1_indicators/__init__.py`
 - 职责：公开导出指标包API。修改导出符号时检查所有导入方；无独立数据量。
 
-## `src/DT3/DT3_1_indicators/core.py`
+## `src/DT3/DT3_1_indicators/dt3_1_1_core.py`
 - 职责：无数据库/网络副作用的纯指标公式引擎。
 - 类型：Result、OHLCBar、DividendEvent、ShareChangeEvent。
 - 公式：Mean/STDEV/Return_N/MA/EMA/MACD/KDJ/RSI/BIAS/BOLL/ATR/波动率/最大回撤/平均成交额/基础分红和复权函数。
@@ -17,7 +17,7 @@
 - 风险：纯函数不负责验证来源真实性；周期/平滑参数必须由调用方明确传入。
 - 修改前检查：细分3.1公式清单、所有调用适配器及V3.2公式测试。
 
-## `src/DT3/DT3_1_indicators/quality.py`
+## `src/DT3/DT3_1_indicators/dt3_1_2_quality.py`
 - 职责：ETF/INDEX区分的OHLCV交易日输入质量检查。
 - 接口：`BarQuality`、`validate_ohlcv_sessions`。
 - 输入：OHLCBar序列和instrument_type。
@@ -26,7 +26,7 @@
 - 风险：质量通过不代表来源审计通过。
 - 修改前检查：细分3.0、verified_runner和INDEX runner测试。
 
-## `src/DT3/DT3_1_indicators/quality_repository.py`
+## `src/DT3/DT3_1_indicators/dt3_1_4_quality_repository.py`
 - 职责：追加式保存输入质量批次和逐日质量结论。
 - 接口：`InputQualityRecord`、`initialize_quality_schema`、`save_input_quality_batch`。
 - 输入：批次标识、逐日BarQuality记录。
@@ -35,7 +35,7 @@
 - 风险：追加式审计不应覆盖历史质量判断。
 - 修改前检查：schema.py、DT0初始化和质量仓储测试。
 
-## `src/DT3/DT3_1_indicators/config_loader.py`
+## `src/DT3/DT3_1_indicators/dt3_1_10_config_loader.py`
 - 职责：加载并校验正式V3.2指标参数配置。
 - 接口：MACDParameters、VolatilityParameters、AmountParameters、ETFTechnicalParameters、`load_formal_technical_config`。
 - 输入：`config/indicator_parameters.json`。
@@ -44,7 +44,7 @@
 - 风险：不得自行填入未经用户确认的周期或阈值。
 - 修改前检查：细分3.1参数表、runner参数结构和配置测试。
 
-## `src/DT3/DT3_1_indicators/runner.py`
+## `src/DT3/DT3_1_indicators/dt3_1_7_runner.py`
 - 职责：在已提供数据和参数下编排ETF/INDEX批量纯计算，不自行加载数据库或网络数据。
 - 接口：MACDConfig、FormalTechnicalConfig、TechnicalInput、IndexTechnicalConfig、IndexTechnicalInput及对应内部批量计算器。
 - 输入：有效/带状态的行情样本、运行身份和显式参数。
@@ -53,7 +53,7 @@
 - 风险：unchecked内部函数不能绕过正式来源闸门作为生产入口。
 - 修改前检查：core.py、quality.py、specialized.py及指标runner测试。
 
-## `src/DT3/DT3_1_indicators/specialized.py`
+## `src/DT3/DT3_1_indicators/dt3_1_8_specialized.py`
 - 职责：将纯指标公式适配到有效交易日连续段，并执行复权事件完整性/份额基准验证。
 - 接口：MACD/KDJ/RSI/ATR/BOLL/波动率/平均成交额交易日适配器、`dividend_adjusted_prices_verified`、`dividend_yield_12m_current_share_basis`。
 - 输入：行情bar、逐日质量、指标周期、分红/份额事件和完整性证明。
@@ -62,7 +62,7 @@
 - 风险：同日分红与份额变化顺序不明时阻断；事件历史不完整不得复权。
 - 修改前检查：细分3.1、3.3和连续性/复权测试。
 
-## `src/DT3/DT3_1_indicators/dividends.py`
+## `src/DT3/DT3_1_indicators/dt3_1_9_dividends.py`
 - 职责：按当前份额基准计算年度分红总额、CV和连续性。
 - 接口：AnnualDividendTotals、`annual_dividend_totals_current_share_basis`、`dividend_cv_from_verified_events`、`dividend_continuity_verified`。
 - 输入：已验证分红事件、份额变动事件、历史覆盖状态和统计日期。
@@ -71,7 +71,7 @@
 - 风险：近三个完整自然年度统计必须保证份额基准一致。
 - 修改前检查：细分3.1/3.3和分红统计测试。
 
-## `src/DT3/DT3_1_indicators/adjustment_repository.py`
+## `src/DT3/DT3_1_indicators/dt3_1_5_adjustment_repository.py`
 - 职责：现金分红和份额变动调整因子的旧式/兼容审计持久化入口；当前旧写入接口已受限/禁用，不能作为可信来源生成器。
 - 接口：AdjustmentAuditRecord、`save_adjustment_event_batch`。
 - 输入：调整事件审计记录。
@@ -80,7 +80,7 @@
 - 风险：不得将调用方提供的因子直接当作可信复权证据。
 - 修改前检查：细分3.3、adjustment_provenance.py及legacy禁用测试。
 
-## `src/DT3/DT3_1_indicators/adjustment_provenance.py`
+## `src/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py`
 - 职责：追加式保存原始来源快照、历史覆盖证明和可信规范事件，并独立复核因子。
 - 接口：快照保存、coverage保存/查询、previous close引用核验、可信事件保存、独立计算核验、冲突检测、可信事件加载。
 - 输入：来源ID、原始payload及SHA、事件字段映射、公告日期、事件日期、份额基准、前收盘引用、覆盖区间及证据。
@@ -89,7 +89,7 @@
 - 风险：现金分红和份额变化coverage必须分别完整；份额变化必须有统一起始份额锚点；跨来源冲突策略当前仍严格失败关闭，不能擅自放宽。
 - 修改前检查：细分3.3、来源接口现状、所有provenance测试。
 
-## `src/DT3/DT3_1_indicators/repository.py`
+## `src/DT3/DT3_1_indicators/dt3_1_3_repository.py`
 - 职责：追加式保存指标运行批次、指标观察结果和公式版本。
 - 接口：IndicatorRun、IndicatorObservation、`initialize_indicator_schema`、`save_indicator_batch`。
 - 输入：运行身份、公式版本、参数、输入区间、来源引用和观察结果。
@@ -98,7 +98,7 @@
 - 风险：追加式批次不覆盖历史；旧指标表不能被误当作V3.2结果。
 - 修改前检查：细分3.1、schema.py和repository测试。
 
-## `src/DT3/DT3_1_indicators/schema.py`
+## `src/DT3/DT3_1_indicators/dt3_1_11_schema.py`
 - 职责：协调初始化V3.2质量、指标、复权来源审计Schema。
 - 接口：`initialize_v32_schema(conn)`。
 - 输入：SQLite连接。
@@ -107,7 +107,7 @@
 - 风险：Schema初始化不代表数据已采集或已验证。
 - 修改前检查：各repository和DT0初始化。
 
-## `src/DT3/DT3_1_indicators/verified_runner.py`
+## `src/DT3/DT3_1_indicators/dt3_1_12_verified_runner.py`
 - 职责：ETF数据库行情输入来源/质量闸门及正式指标入口。
 - 接口：`_verified_source_ref`、`calculate_etf_technical_batch_from_db`。
 - 输入：数据库连接、ETF代码、as_of日期、运行ID和正式参数。
@@ -164,3 +164,8 @@
 ## `src/DT3/calculate_indicators.py`与盘中模块的共享约束
 - 历史指标公式与盘中模拟可复用，但正式数据写入闸门必须独立。
 - 任何盘中模拟数据均不得进入正式日线表或正式指标表。
+
+
+## DT3_1指标子模块统一编号
+
+本目录下12个普通指标模块统一采用 `dt3_1_N_职责.py` 命名。完整旧名→新名映射及职责顺序以细分3.3第10.10节为准。Python固定包入口 `__init__.py` 保留；测试文件保留 `test_*.py` 发现规则。此处目标路径须在重命名完成后与源码和逐文件说明实际路径一致。
