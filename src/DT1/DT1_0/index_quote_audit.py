@@ -278,6 +278,17 @@ def upsert_index_master(
     )
 
 
+def _same_number(left: object, right: object) -> bool:
+    if left is None or right is None:
+        return left is None and right is None
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    try:
+        return math.isfinite(float(left)) and math.isfinite(float(right)) and float(left) == float(right)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _quality(record: IndexQuoteRecord) -> tuple[str, str | None]:
     values = {"open": record.open, "high": record.high,
               "low": record.low, "close": record.close}
@@ -356,8 +367,7 @@ def save_index_quote_batch(
         ).fetchone()
         values = (record.open, record.high, record.low, record.close)
         if existing is not None and any(
-            (a is None) != (b is None)
-            or (a is not None and b is not None and float(a) != float(b))
+            not _same_number(a, b)
             for a, b in zip(existing, values)
         ):
             status, reason = "INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"
