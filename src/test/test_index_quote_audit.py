@@ -71,6 +71,21 @@ class IndexQuoteAuditTests(unittest.TestCase):
             (batch,),
         ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
 
+    def test_nonnumeric_conflicting_repeat_is_audited_without_crashing(self) -> None:
+        self.save([self.record(101.0)])
+        bad = IndexQuoteRecord(
+            "000300", "2026-12-16", 100.0, 102.0, 99.0, "bad", "{}",
+        )
+        batch, count = self.save([bad])
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT close,quality_status FROM daily_index_quotes WHERE index_code='000300'"
+        ).fetchone(), (101.0, "VALID"))
+        self.assertEqual(self.conn.execute(
+            "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE batch_id=?",
+            (batch,),
+        ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
+
     def test_invalid_ohlc_is_saved_to_daily_table_and_marked_invalid(self) -> None:
         bad = IndexQuoteRecord("000300", "2026-12-16", 100.0, 98.0, 99.0, 101.0, "{}")
         batch, count = self.save([bad])
