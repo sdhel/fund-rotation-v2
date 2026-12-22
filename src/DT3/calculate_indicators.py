@@ -218,30 +218,11 @@ def save_indicators(
     *,
     replace_kdj_for_codes: Iterable[str] = (),
 ) -> int:
-    """以UPSERT方式保存指标；可按代码完整替换KDJ历史序列。"""
-    batch: list[IndicatorRecord] = list(records)
-    codes_to_replace: set[str] = set(replace_kdj_for_codes)
-    if not batch:
-        return 0
-
-    conn: sqlite3.Connection = connect()
-    try:
-        for code in codes_to_replace:
-            _ = conn.execute(
-                """
-                DELETE FROM indicators
-                WHERE code = ? AND indicator_name IN ('kdj_k', 'kdj_d', 'kdj_j')
-                """,
-                (code,),
-            )
-        _ = conn.executemany(_UPSERT_SQL, batch)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-    return len(batch)
+    """旧版未审计指标写入接口已停用；正式写入必须经过V3.2来源闸门。"""
+    raise NotImplementedError(
+        "legacy save_indicators is disabled; persist formal observations only "
+        "through the verified V3.2 database entry"
+    )
 
 
 def main() -> None:
