@@ -54,7 +54,8 @@ def _verified_index_source_ref(
     audits = conn.execute(
         """SELECT r.batch_id,r.source_record_ref,r.source_row_json,
                   r.ingestion_validation,r.quality_status,r.quality_reason,
-                  b.source_id,b.source_symbol,b.ingestion_status
+                  b.source_id,b.source_symbol,b.ingestion_status,
+                  b.index_code,b.requested_start,b.requested_end
            FROM index_quote_ingestion_records r
            JOIN index_quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.index_code=? AND r.trade_date=?
@@ -73,12 +74,24 @@ def _verified_index_source_ref(
     for (
         batch_id, source_ref, row_json, ingestion_validation, row_status,
         row_reason, source_id, source_symbol, ingestion_status,
+        batch_index_code, requested_start, requested_end,
     ) in audits:
         if ingestion_validation != "PASS" or row_status != "VALID" or row_reason is not None:
             return None
         if ingestion_status not in _ALLOWED_BATCH_STATUSES:
             return None
-        if source_id != SOURCE_ID or source_symbol != expected_source_symbol:
+        if (
+            source_id != SOURCE_ID
+            or source_symbol != expected_source_symbol
+            or batch_index_code != index_code
+        ):
+            return None
+        compact_date = trade_date.replace("-", "")
+        if not (
+            isinstance(requested_start, str)
+            and isinstance(requested_end, str)
+            and requested_start <= compact_date <= requested_end
+        ):
             return None
         if not isinstance(source_ref, str) or not source_ref.startswith("sha256:"):
             return None
