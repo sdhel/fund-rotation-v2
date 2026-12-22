@@ -1,7 +1,6 @@
 """Append-only audit persistence for cash-dividend and share-change factors."""
 from __future__ import annotations
 
-import math
 import sqlite3
 from dataclasses import dataclass
 from typing import Literal, Sequence
