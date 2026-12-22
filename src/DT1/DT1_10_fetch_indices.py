@@ -178,7 +178,7 @@ def run_collection(
                     requested_start=requested_start,requested_end=end_date,
                     records=records,rejections=rejections,raw_row_count=len(frame),
                     ingestion_status=status,
-                    note="Tencent index OHLC captured; HK/CN exchange calendar review remains separate.",
+                    note="Tencent index OHLC captured; quote quality is checked independently of exchange calendars.",
                 )
             finally:
                 save_conn.close()
@@ -221,7 +221,7 @@ def main() -> None:
     print("="*68)
     print("指数行情采集汇总：",totals)
     print("数据表：index_master / daily_index_quotes")
-    print("注意：采集成功仅表示数据已采集并通过OHLC基础校验；交易日历审核状态仍为PENDING_CALENDAR。")
+    print("注意：有效行情按OHLC质量及来源审计结果判定；交易日历仅作独立参考，不是行情入库或指标计算的前置条件。")
 
 
 if __name__=="__main__":
