@@ -69,6 +69,11 @@ class QuoteBackfillTests(unittest.TestCase):
         self.conn.execute("DELETE FROM quote_ingestion_records WHERE trade_date='2026-01-05'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
+    def test_resume_does_not_skip_when_raw_rows_are_unaccounted_for(self) -> None:
+        self._insert_complete_batch()
+        self.conn.execute("UPDATE quote_ingestion_batches SET raw_row_count=4 WHERE batch_id='b1'")
+        self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+
     def test_resume_does_not_skip_invalid_or_conflicting_audit_copy(self) -> None:
         self._insert_complete_batch()
         self.conn.execute(
