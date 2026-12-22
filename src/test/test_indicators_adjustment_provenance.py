@@ -317,7 +317,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         )
 
     def save_complete_coverage(self, event_type: str, source_id: str = "fund-manager") -> None:
-        evidence = '{"provider":"fund-manager","complete":true}'
+        evidence = '{"provider":"fund-manager","complete":true,"initial_share_basis":"units-v1"}'
         save_adjustment_coverage(
             self.conn, coverage_id="coverage-" + event_type,
             code="510720", event_type=event_type, source_id=source_id,
@@ -456,6 +456,48 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             created_at="2026-12-22T10:02:00+08:00",
         )
         with self.assertRaisesRegex(ValueError, "cash dividend share basis does not match"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
+
+    def test_share_basis_chain_requires_coverage_opening_anchor(self) -> None:
+        evidence = '{"provider":"fund-manager","complete":true}'
+        save_adjustment_coverage(
+            self.conn, coverage_id="coverage-no-opening-basis",
+            code="510720", event_type="SHARE_CHANGE", source_id="fund-manager",
+            covered_start="2020-01-01", covered_end="2026-12-22",
+            status="COMPLETE", source_supports_complete_history=True,
+            evidence_json=evidence, evidence_sha256=self.digest(evidence),
+            queried_at="2026-12-22T10:00:00+08:00",
+        )
+        self.save_complete_coverage("CASH_DIVIDEND")
+        with self.assertRaisesRegex(ValueError, "initial_share_basis"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
+    def test_first_share_change_must_continue_coverage_opening_basis(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        payload = '{"k":2,"basis_before":"units-v9","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+        self.save_snapshot("wrong-opening-snap", "SHARE_CHANGE", "wrong-opening", payload)
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="wrong-opening-event", code="510720",
+            event_type="SHARE_CHANGE", event_id="wrong-opening",
+            source_snapshot_id="wrong-opening-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            share_basis_before="units-v9", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        with self.assertRaisesRegex(ValueError, "share-basis chain is discontinuous"):
             load_verified_adjustment_events(
                 self.conn, code="510720", required_start="2020-01-01",
                 as_of_date="2026-12-22", dividend_source_id="fund-manager",
