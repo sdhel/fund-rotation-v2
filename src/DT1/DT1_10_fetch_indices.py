@@ -106,15 +106,15 @@ def parse_tencent_index_frame(
             rejections.append(IndexQuoteRejection(row_index,row_json,"DUPLICATE_TRADE_DATE"))
             continue
         seen.add(trade_date)
-        prices = {name: _to_price(row[name]) for name in ("open","high","low","close")}
-        missing_prices = [name for name,value in prices.items() if value is None]
-        if missing_prices:
-            rejections.append(IndexQuoteRejection(
-                row_index,row_json,"MISSING_OR_NON_NUMERIC_OHLC:"+",".join(missing_prices)))
-            continue
+        prices = {
+            name: _to_price(row[name] if name in frame.columns else None)
+            for name in ("open", "high", "low", "close")
+        }
+        # A dated row with missing/non-numeric OHLC is still a quote observation.
+        # Persist it as INVALID so downstream indicators cannot mistake it for a holiday.
         records.append(IndexQuoteRecord(
-            index_code,trade_date,cast(float,prices["open"]),cast(float,prices["high"]),
-            cast(float,prices["low"]),cast(float,prices["close"]),row_json,
+            index_code, trade_date, prices["open"], prices["high"],
+            prices["low"], prices["close"], row_json,
         ))
     records.sort(key=lambda x:x.trade_date)
     return records,rejections
