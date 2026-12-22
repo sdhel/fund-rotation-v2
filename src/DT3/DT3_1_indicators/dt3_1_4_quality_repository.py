@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal, Sequence
 
-from .quality import BarQuality
+from .dt3_1_2_quality import BarQuality
 
 
 @dataclass(frozen=True, slots=True)

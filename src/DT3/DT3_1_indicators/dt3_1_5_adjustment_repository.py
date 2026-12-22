@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
-from .repository import FORMULA_VERSION
+from .dt3_1_3_repository import FORMULA_VERSION
 
 
 @dataclass(frozen=True, slots=True)

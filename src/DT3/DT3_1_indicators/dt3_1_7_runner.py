@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal, Mapping, Sequence
 
-from .core import (
+from .dt3_1_1_core import (
     OHLCBar, Result, average_amount, macd, max_drawdown, return_n, ma_n, volatility,
 )
-from .quality import validate_ohlcv_sessions
-from .repository import IndicatorObservation, IndicatorRun
+from .dt3_1_2_quality import validate_ohlcv_sessions
+from .dt3_1_3_repository import IndicatorObservation, IndicatorRun
 
 
 @dataclass(frozen=True, slots=True)

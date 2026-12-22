@@ -6,7 +6,7 @@ import unittest
 
 from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, initialize_quote_audit_schema, save_quote_ingestion_batch
 
-from src.DT3.DT3_1_indicators.adjustment_provenance import (
+from src.DT3.DT3_1_indicators.dt3_1_6_adjustment_provenance import (
     has_complete_adjustment_coverage,
     initialize_adjustment_provenance_schema,
     save_adjustment_coverage,

@@ -9,9 +9,9 @@ from src.DT1.DT1_0.index_quote_audit import (
     IndexQuoteRecord, initialize_index_quote_schema, save_index_quote_batch,
     upsert_index_master,
 )
-from src.DT3.DT3_1_indicators.repository import IndicatorRun
-from src.DT3.DT3_1_indicators.runner import IndexTechnicalConfig, MACDConfig
-from src.DT3.DT3_1_indicators.schema import initialize_v32_schema
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import IndicatorRun
+from src.DT3.DT3_1_indicators.dt3_1_7_runner import IndexTechnicalConfig, MACDConfig
+from src.DT3.DT3_1_indicators.dt3_1_11_schema import initialize_v32_schema
 from src.DT3.DT3_2_index_indicators import calculate_and_save_index_technical_batch_from_db
 
 

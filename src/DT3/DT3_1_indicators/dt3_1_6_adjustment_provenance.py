@@ -225,7 +225,7 @@ def verify_previous_close_reference(
         if row is None:
             return False
         # Reuse the same source/audit consistency gate as the formal ETF runner.
-        from .verified_runner import _verified_source_ref
+        from .dt3_1_12_verified_runner import _verified_source_ref
         verified_ref=_verified_source_ref(conn,code,str(row[1]),tuple(row))
         if verified_ref is None or verified_ref != previous_close_ref:
             return False
@@ -623,7 +623,7 @@ def load_verified_adjustment_events(
     basis identifiers must form one continuous chain; same-day multiple changes
     remain blocked because their execution sequence is not persisted.
     """
-    from .core import DividendEvent, ShareChangeEvent
+    from .dt3_1_1_core import DividendEvent, ShareChangeEvent
 
     _valid_date(required_start, "required_start")
     _valid_date(as_of_date, "as_of_date")

@@ -6,8 +6,8 @@ import math
 from pathlib import Path
 from typing import TypedDict, cast
 
-from .repository import FORMULA_VERSION
-from .runner import FormalTechnicalConfig, MACDConfig
+from .dt3_1_3_repository import FORMULA_VERSION
+from .dt3_1_7_runner import FormalTechnicalConfig, MACDConfig
 
 CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "indicator_parameters.json"
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import sqlite3
 
-from .quality_repository import initialize_quality_schema
-from .repository import initialize_indicator_schema
-from .adjustment_provenance import initialize_adjustment_provenance_schema
+from .dt3_1_4_quality_repository import initialize_quality_schema
+from .dt3_1_3_repository import initialize_indicator_schema
+from .dt3_1_6_adjustment_provenance import initialize_adjustment_provenance_schema
 
 
 def initialize_v32_schema(conn: sqlite3.Connection) -> None:

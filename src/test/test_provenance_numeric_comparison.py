@@ -5,7 +5,7 @@ import math
 import unittest
 
 from src.DT1.quote_backfill import _same_number as backfill_same_number
-from src.DT3.DT3_1_indicators.verified_runner import _same_number as etf_same_number
+from src.DT3.DT3_1_indicators.dt3_1_12_verified_runner import _same_number as etf_same_number
 from src.DT3.DT3_2_index_indicators import _same_number as index_same_number
 
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, macd, rsi
-from src.DT3.DT3_1_indicators.specialized import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import OHLCBar, atr, kdj, macd, rsi
+from src.DT3.DT3_1_indicators.dt3_1_8_specialized import (
     average_amount_exchange_sessions,
     macd_exchange_sessions,
     volatility_exchange_sessions,

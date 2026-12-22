@@ -68,7 +68,7 @@ def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.Da
     # Intraday simulations must also respect the same provenance gate as formal
     # indicators. A numerically valid master row can still be conflicted by an
     # inconsistent or invalid audit copy.
-    from src.DT3.DT3_1_indicators.verified_runner import _verified_source_ref
+    from src.DT3.DT3_1_indicators.dt3_1_12_verified_runner import _verified_source_ref
 
     grouped: dict[str, list[tuple[object, ...]]] = {}
     verification_conn: sqlite3.Connection = connect()

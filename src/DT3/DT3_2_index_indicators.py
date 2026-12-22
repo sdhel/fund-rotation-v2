@@ -14,12 +14,12 @@ from datetime import date
 from typing import Sequence
 
 from src.DT1.DT1_0.index_quote_audit import SOURCE_ID
-from src.DT3.DT3_1_indicators.core import OHLCBar
-from src.DT3.DT3_1_indicators.repository import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import OHLCBar
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import (
     IndicatorRun,
     save_indicator_batch,
 )
-from src.DT3.DT3_1_indicators.runner import (
+from src.DT3.DT3_1_indicators.dt3_1_7_runner import (
     IndexTechnicalConfig,
     IndexTechnicalInput,
     _calculate_index_technical_batch_unchecked,

@@ -5,7 +5,7 @@ from src.DT1.DT1_3_quote_audit import initialize_quote_audit_schema
 from src.DT2.DT2_2_trading_calendar.calendar import initialize_trading_calendar_schema
 from src.DT1.index_weights import initialize_index_weight_schema
 from src.DT1.DT1_0.index_quote_audit import initialize_index_quote_schema
-from src.DT3.DT3_1_indicators.schema import initialize_v32_schema
+from src.DT3.DT3_1_indicators.dt3_1_11_schema import initialize_v32_schema
 from .schema_migrations import record_sse_hkex_schema_migration
 
 SCHEMA: str = """

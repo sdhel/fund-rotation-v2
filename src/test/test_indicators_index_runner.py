@@ -3,14 +3,14 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, volatility
-from src.DT3.DT3_1_indicators.repository import IndicatorRun
-from src.DT3.DT3_1_indicators.runner import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import OHLCBar, atr, kdj, volatility
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import IndicatorRun
+from src.DT3.DT3_1_indicators.dt3_1_7_runner import (
     FormalTechnicalConfig, IndexTechnicalConfig, IndexTechnicalInput,
     MACDConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked,
     _calculate_index_technical_batch_unchecked,
 )
-from src.DT3.DT3_1_indicators.specialized import (
+from src.DT3.DT3_1_indicators.dt3_1_8_specialized import (
     atr_exchange_sessions, bollinger_exchange_sessions,
     kdj_exchange_sessions, macd_exchange_sessions,
     rsi_exchange_sessions, volatility_exchange_sessions,

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Mapping, Sequence
 
-from .core import Result
+from .dt3_1_1_core import Result
 
 FORMULA_VERSION = "FR-V2-INDICATORS-001-V3.2"
 

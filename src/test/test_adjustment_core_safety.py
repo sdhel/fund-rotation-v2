@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date
 
-from src.DT3.DT3_1_indicators.core import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import (
     DividendEvent,
     OHLCBar,
     ShareChangeEvent,

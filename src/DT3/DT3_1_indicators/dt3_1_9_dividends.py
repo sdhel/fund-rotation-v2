@@ -6,7 +6,7 @@ from datetime import date
 from math import isfinite
 from typing import Sequence
 
-from .core import DividendEvent, Result, ShareChangeEvent, dividend_continuity, dividend_cv
+from .dt3_1_1_core import DividendEvent, Result, ShareChangeEvent, dividend_continuity, dividend_cv
 
 
 @dataclass(frozen=True, slots=True)

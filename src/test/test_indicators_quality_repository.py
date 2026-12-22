@@ -4,8 +4,8 @@ import sqlite3
 import unittest
 from datetime import date
 
-from src.DT3.DT3_1_indicators.quality import BarQuality
-from src.DT3.DT3_1_indicators.quality_repository import (
+from src.DT3.DT3_1_indicators.dt3_1_2_quality import BarQuality
+from src.DT3.DT3_1_indicators.dt3_1_4_quality_repository import (
     InputQualityRecord, initialize_quality_schema, save_input_quality_batch,
 )
 

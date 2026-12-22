@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 from datetime import date
 
-from src.DT3.DT3_1_indicators.core import DividendEvent, ShareChangeEvent
-from src.DT3.DT3_1_indicators.dividends import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import DividendEvent, ShareChangeEvent
+from src.DT3.DT3_1_indicators.dt3_1_9_dividends import (
     annual_dividend_totals_current_share_basis, dividend_continuity_verified,
     dividend_cv_from_verified_events,
 )

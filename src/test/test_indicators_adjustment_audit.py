@@ -5,10 +5,10 @@ import unittest
 
 import src.DT3.DT3_1_indicators as indicators_api
 
-from src.DT3.DT3_1_indicators.adjustment_repository import (
+from src.DT3.DT3_1_indicators.dt3_1_5_adjustment_repository import (
     AdjustmentAuditRecord, save_adjustment_event_batch,
 )
-from src.DT3.DT3_1_indicators.repository import initialize_indicator_schema
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import initialize_indicator_schema
 
 
 class AdjustmentAuditTests(unittest.TestCase):

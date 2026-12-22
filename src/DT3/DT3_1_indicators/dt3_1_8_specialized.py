@@ -6,12 +6,12 @@ from datetime import date
 from math import isfinite
 from typing import Literal, Mapping, Sequence
 
-from .core import (
+from .dt3_1_1_core import (
     DividendEvent, OHLCBar, Result, ShareChangeEvent, atr, average_amount,
     bollinger, dividend_adjusted_prices, dividend_yield_12m, kdj, macd, rsi,
     volatility,
 )
-from .quality import BarQuality, validate_ohlcv_sessions
+from .dt3_1_2_quality import BarQuality, validate_ohlcv_sessions
 
 
 def _quality(

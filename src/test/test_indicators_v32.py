@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from datetime import date
-from src.DT3.DT3_1_indicators.core import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import (
     DividendEvent, OHLCBar, ShareChangeEvent, average_amount, atr, bias,
     bollinger, dividend_adjusted_prices, dividend_continuity, dividend_cv,
     dividend_yield_12m, ema_n, kdj, macd, ma_n, max_drawdown, return_n,

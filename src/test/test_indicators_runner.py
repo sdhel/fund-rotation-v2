@@ -3,10 +3,10 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from src.DT3.DT3_1_indicators.config_loader import load_formal_technical_config
-from src.DT3.DT3_1_indicators.core import OHLCBar
-from src.DT3.DT3_1_indicators.repository import IndicatorRun
-from src.DT3.DT3_1_indicators.runner import (
+from src.DT3.DT3_1_indicators.dt3_1_10_config_loader import load_formal_technical_config
+from src.DT3.DT3_1_indicators.dt3_1_1_core import OHLCBar
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import IndicatorRun
+from src.DT3.DT3_1_indicators.dt3_1_7_runner import (
     FormalTechnicalConfig, MACDConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked,
 )
 

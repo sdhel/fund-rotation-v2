@@ -4,12 +4,12 @@ import sqlite3
 import unittest
 from datetime import date
 
-from src.DT3.DT3_1_indicators.core import DividendEvent, OHLCBar, Result, ShareChangeEvent
-from src.DT3.DT3_1_indicators.quality import validate_ohlcv_sessions
-from src.DT3.DT3_1_indicators.repository import (
+from src.DT3.DT3_1_indicators.dt3_1_1_core import DividendEvent, OHLCBar, Result, ShareChangeEvent
+from src.DT3.DT3_1_indicators.dt3_1_2_quality import validate_ohlcv_sessions
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import (
     IndicatorObservation, IndicatorRun, initialize_indicator_schema, save_indicator_batch,
 )
-from src.DT3.DT3_1_indicators.specialized import (
+from src.DT3.DT3_1_indicators.dt3_1_8_specialized import (
     bollinger_exchange_sessions, dividend_adjusted_prices_verified,
     dividend_yield_12m_current_share_basis, rsi_exchange_sessions,
 )

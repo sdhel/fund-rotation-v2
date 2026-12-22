@@ -6,7 +6,7 @@ from datetime import date
 from math import isfinite
 from typing import Literal, Sequence
 
-from .core import OHLCBar
+from .dt3_1_1_core import OHLCBar
 
 
 @dataclass(frozen=True, slots=True)

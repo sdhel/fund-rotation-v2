@@ -5,9 +5,9 @@ import sqlite3
 import unittest
 
 from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, save_quote_ingestion_batch
-from src.DT3.DT3_1_indicators.repository import IndicatorRun
-from src.DT3.DT3_1_indicators.runner import FormalTechnicalConfig, MACDConfig
-from src.DT3.DT3_1_indicators.verified_runner import calculate_etf_technical_batch_from_db
+from src.DT3.DT3_1_indicators.dt3_1_3_repository import IndicatorRun
+from src.DT3.DT3_1_indicators.dt3_1_7_runner import FormalTechnicalConfig, MACDConfig
+from src.DT3.DT3_1_indicators.dt3_1_12_verified_runner import calculate_etf_technical_batch_from_db
 
 
 class VerifiedRunnerIntegrationTests(unittest.TestCase):
