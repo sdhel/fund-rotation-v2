@@ -36,30 +36,35 @@ def rsi_exchange_sessions(
     return rsi(closes, rsi_period, smoothing_method, initialization_method, consecutive)
 
 
+def _valid_segments(quality: Sequence[BarQuality]) -> list[list[int]]:
+    """Return contiguous runs of valid observed exchange-session rows."""
+    segments: list[list[int]] = []
+    for index, item in enumerate(quality):
+        if not item.valid:
+            continue
+        if not segments or index != segments[-1][-1] + 1:
+            segments.append([])
+        segments[-1].append(index)
+    return segments
+
+
 def macd_exchange_sessions(
     bars: Sequence[OHLCBar], fast_period: int, slow_period: int,
     signal_period: int, hist_multiplier: float, warmup_period: int,
     instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> dict[str, list[Result]]:
-    """Preserve MACD recursion across gaps but never calculate histogram delta across a gap."""
+    """Restart MACD recursion after every invalid observed session."""
     quality = _quality(bars, instrument_type)
-    valid_indices = [i for i, item in enumerate(quality) if item.valid]
-    closes = [float(bars[i].close) for i in valid_indices if bars[i].close is not None]
-    compact = macd(closes, fast_period, slow_period, signal_period, hist_multiplier, warmup_period)
-    result: dict[str, list[Result]] = {key: [] for key in compact}
-    keys = tuple(compact)
-    compact_position = 0
-    for i, item in enumerate(quality):
-        if not item.valid:
-            for key in keys:
-                result[key].append(Result(None, "INSUFFICIENT", "invalid exchange session"))
-            continue
-        for key in keys:
-            value = compact[key][compact_position]
-            if key == "delta_hist" and (i == 0 or not quality[i - 1].valid):
-                value = Result(None, "INSUFFICIENT", "previous exchange session has no valid histogram")
-            result[key].append(value)
-        compact_position += 1
+    result: dict[str, list[Result]] = {
+        key: [Result(None, "INSUFFICIENT", "invalid exchange session") for _ in bars]
+        for key in ("ema_fast", "ema_slow", "dif", "dea", "hist", "delta_hist")
+    }
+    for segment in _valid_segments(quality):
+        closes = [float(bars[i].close) for i in segment if bars[i].close is not None]
+        calculated = macd(closes, fast_period, slow_period, signal_period, hist_multiplier, warmup_period)
+        for position, source_index in enumerate(segment):
+            for key in result:
+                result[key][source_index] = calculated[key][position]
     return result
 
 
@@ -94,15 +99,21 @@ def volatility_exchange_sessions(
     bars: Sequence[OHLCBar], n: int, annualization_factor: float, ddof: int,
     instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> Result:
-    _quality(bars, instrument_type)
-    return volatility(bars, n, annualization_factor, ddof, instrument_type)
+    quality = _quality(bars, instrument_type)
+    segments = _valid_segments(quality)
+    latest_segment = segments[-1] if segments else []
+    return volatility(
+        [bars[i] for i in latest_segment], n, annualization_factor, ddof, instrument_type,
+    )
 
 
 def average_amount_exchange_sessions(bars: Sequence[OHLCBar], n: int) -> Result:
     quality = _quality(bars)
+    segments = _valid_segments(quality)
+    latest_segment = segments[-1] if segments else []
     amounts = [
-        float(bar.amount) for bar, item in zip(bars, quality)
-        if item.valid and bar.amount is not None
+        float(bars[i].amount) for i in latest_segment
+        if bars[i].amount is not None
     ]
     return average_amount(amounts, n)
 
