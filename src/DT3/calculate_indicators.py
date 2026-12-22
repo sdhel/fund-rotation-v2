@@ -71,11 +71,18 @@ def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.Da
     from src.DT3.DT3_1_indicators.verified_runner import _verified_source_ref
 
     grouped: dict[str, list[tuple[object, ...]]] = {}
-    for row in rows:
-        code = str(row[0])
-        trade_date = str(row[1])
-        source_ok = _verified_source_ref(conn, code, trade_date, tuple(row)) is not None
-        grouped.setdefault(code, []).append((*tuple(row[1:]), source_ok))
+    verification_conn: sqlite3.Connection = connect()
+    try:
+        for row in rows:
+            code = str(row[0])
+            trade_date = str(row[1])
+            source_ok = (
+                _verified_source_ref(verification_conn, code, trade_date, tuple(row))
+                is not None
+            )
+            grouped.setdefault(code, []).append((*tuple(row[1:]), source_ok))
+    finally:
+        verification_conn.close()
 
     result: dict[str, pd.DataFrame] = {}
     for code, items in grouped.items():
