@@ -4,7 +4,9 @@ import hashlib
 import sqlite3
 import unittest
 
-from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, initialize_quote_audit_schema, save_quote_ingestion_batch\nfrom src.DT3.DT3_1_indicators.adjustment_provenance import (
+from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, initialize_quote_audit_schema, save_quote_ingestion_batch
+
+from src.DT3.DT3_1_indicators.adjustment_provenance import (
     has_complete_adjustment_coverage,
     initialize_adjustment_provenance_schema,
     save_adjustment_coverage,
@@ -12,6 +14,7 @@ from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, initialize_quote_aud
     save_verified_adjustment_event,
     find_adjustment_event_conflicts,
     verify_adjustment_calculation,
+    verify_previous_close_reference,
 )
 
 
