@@ -41,12 +41,12 @@ class IndexQuoteAuditTests(unittest.TestCase):
             requested_start="20261216", requested_end="20261216", records=records,
         )
 
-    def test_saves_index_quote_separately_and_pending_calendar(self) -> None:
+    def test_saves_quality_valid_index_quote_separately_without_calendar(self) -> None:
         batch, count = self.save([self.record()])
         self.assertEqual(count, 1)
         self.assertEqual(self.conn.execute(
             "SELECT open,high,low,close,quality_status FROM daily_index_quotes"
-        ).fetchone(), (100.0, 102.0, 99.0, 101.0, "PENDING_CALENDAR"))
+        ).fetchone(), (100.0, 102.0, 99.0, 101.0, "VALID"))
         audit = self.conn.execute(
             "SELECT source_id,ingestion_status,quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
             (batch,),
