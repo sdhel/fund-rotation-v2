@@ -4,8 +4,8 @@ from __future__ import annotations
 import unittest
 import pandas as pd
 
-from src.DT3.calculate_indicators import calculate_one
-from src.DT3.intraday_indicator_adapter import calculate_simulated_one
+from src.DT3.calculate_indicators import calculate_one, main as legacy_indicator_main
+from src.DT3.intraday_indicator_adapter import _valid_etf_row, calculate_simulated_one
 
 
 class IntradayIndicatorContinuityTests(unittest.TestCase):
@@ -53,6 +53,20 @@ class IntradayIndicatorContinuityTests(unittest.TestCase):
         latest = {name for _, date, name, _ in records if date == self.trade_date}
         self.assertNotIn("ma20", latest)
         self.assertNotIn("macd_dif", latest)
+
+    def test_unverified_source_row_is_rejected_for_intraday_use(self) -> None:
+        row = self.history.iloc[-1].copy()
+        row["source_ok"] = False
+        self.assertFalse(_valid_etf_row(row))
+
+    def test_verified_source_row_can_be_used_for_intraday(self) -> None:
+        row = self.history.iloc[-1].copy()
+        row["source_ok"] = True
+        self.assertTrue(_valid_etf_row(row))
+
+    def test_legacy_formal_indicator_cli_is_disabled(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "legacy calculate_indicators.py CLI is disabled"):
+            legacy_indicator_main()
 
     def test_invalid_simulated_bar_is_rejected(self) -> None:
         simulated = self.simulated.copy()
