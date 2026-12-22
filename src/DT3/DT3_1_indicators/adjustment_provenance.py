@@ -424,6 +424,8 @@ def verify_adjustment_calculation(
         _valid_date(event_date,"event_date")
         _valid_date(announcement_date,"announcement_date")
         if event_type == "CASH_DIVIDEND":
+            if stored_basis_before is not None or stored_basis_after is not None:
+                return False
             if method != "CASH_DIVIDEND_PREVIOUS_CLOSE_V1":
                 return False
             basis_field=inputs.get("share_basis_field")
@@ -555,9 +557,9 @@ def load_verified_adjustment_events(
 
     Both event classes must have COMPLETE coverage. Every event knowable as of
     the requested date is independently recalculated before it is returned.
-    Future announcements are excluded to prevent look-ahead bias. Same-day
-    multiple share changes are blocked because the persisted schema does not
-    yet retain an independently verified sequence/basis chain.
+    Future announcements are excluded to prevent look-ahead bias. Share-change
+    basis identifiers must form one continuous chain; same-day multiple changes
+    remain blocked because their execution sequence is not persisted.
     """
     from .core import DividendEvent, ShareChangeEvent
 
