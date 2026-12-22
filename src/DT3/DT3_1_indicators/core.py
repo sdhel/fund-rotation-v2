@@ -305,18 +305,30 @@ def rsi(
     expected = {"SMA": "ROLLING_WINDOW", "EMA": "FIRST_N_CHANGE_SMA", "WILDER": "FIRST_N_CHANGE_SMA"}
     if smoothing_method not in expected or initialization_method != expected[smoothing_method]:
         raise ValueError("initialization_method does not match smoothing_method")
-    if consecutive_valid is not None and len(consecutive_valid) != len(closes):
-        raise ValueError("consecutive_valid length must match closes")
+    if consecutive_valid is not None:
+        if len(consecutive_valid) != len(closes):
+            raise ValueError("consecutive_valid length must match closes")
+        if any(not isinstance(value, bool) for value in consecutive_valid):
+            raise ValueError("consecutive_valid values must be booleans")
+
+    def valid_close(value: object) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if isfinite(number) and number > 0 else None
+
+    normalized = [valid_close(value) for value in closes]
     changes: list[float | None] = [None] * len(closes)
     for i in range(1, len(closes)):
-        ok = closes[i] is not None and closes[i - 1] is not None
+        ok = normalized[i] is not None and normalized[i - 1] is not None
         if consecutive_valid is not None:
             ok = ok and consecutive_valid[i] and consecutive_valid[i - 1]
         if ok:
-            a, b = float(closes[i]), float(closes[i - 1])  # type: ignore[arg-type]
-            if not isfinite(a) or not isfinite(b) or a <= 0 or b <= 0:
-                raise ValueError("closes must be positive finite values")
-            changes[i] = a - b
+            assert normalized[i] is not None and normalized[i - 1] is not None
+            changes[i] = normalized[i] - normalized[i - 1]
     gains = [None if x is None else max(x, 0.0) for x in changes]
     losses = [None if x is None else max(-x, 0.0) for x in changes]
     avg_gain = _smooth(gains, rsi_period, smoothing_method)
