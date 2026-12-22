@@ -102,6 +102,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
 
 
     def save_previous_close_quote(self) -> str:
+        self.conn.commit()
         record = QuoteIngestionRecord(
             "510720", "2026-05-29", 1.0, 1.01, 0.99, 1.0, 1000.0, 1000.0
         )
