@@ -51,8 +51,8 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertTrue(str(audit[0]).startswith("sha256:"))
         self.assertEqual(json.loads(audit[1])["code"], "510720")
-        self.assertEqual(audit[2], "PENDING_CALENDAR")
-        self.assertEqual(audit[3], "EXCHANGE_CALENDAR_NOT_VERIFIED")
+        self.assertEqual(audit[2], "VALID")
+        self.assertIsNone(audit[3])
         batch = self.conn.execute(
             """SELECT source_id, calendar_version, quality_status,
                       ingestion_status, raw_row_count, rejected_record_count
@@ -100,6 +100,89 @@ class QuoteAuditTests(unittest.TestCase):
                FROM quote_ingestion_records WHERE batch_id=?""", (batch_id,),
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
+
+    def test_boolean_quote_values_are_invalid(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-17", True, 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261217", "20261217"
+        )
+        self.assertEqual(count, 1)
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "INVALID_TYPE_OPEN"))
+
+    def test_boolean_volume_is_invalid(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-18", 1.001, 1.003, 1.000, 1.002, True, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261218", "20261218"
+        )
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "INVALID_TYPE_VOLUME"))
+
+    def test_nonnumeric_quote_value_is_invalid_without_crashing_batch(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-19", "not-a-price", 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261219", "20261219"
+        )
+        self.assertEqual(count, 1)
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "NON_NUMERIC_OPEN"))
+
+    def test_nonnumeric_repeat_is_audited_invalid_without_crashing(self) -> None:
+        original = QuoteIngestionRecord(
+            "510720", "2026-12-20", 1.001, 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        save_quote_ingestion_batch(self.conn, [original], "20261220", "20261220")
+        changed = QuoteIngestionRecord(
+            "510720", "2026-12-20", 1.001, 1.003, 1.000, "bad", 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [changed], "20261220", "20261220"
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT close FROM daily_quotes WHERE code='510720' AND trade_date='2026-12-20'"
+        ).fetchone(), (1.002,))
+        self.assertEqual(self.conn.execute(
+            "SELECT indicator_quality_status,indicator_quality_reason FROM quote_ingestion_records WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
+
+    def test_missing_ohlc_is_persisted_as_invalid_observation(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-16", 1.001, None, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261216", "20261216"
+        )
+        self.assertEqual(count, 1)
+        master = self.conn.execute(
+            "SELECT high FROM daily_quotes WHERE code='510720' AND trade_date='2026-12-16'"
+        ).fetchone()
+        self.assertEqual(master, (None,))
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "MISSING_HIGH"))
 
     def test_zero_volume_is_retained_as_invalid_with_reason(self) -> None:
         record = QuoteIngestionRecord(

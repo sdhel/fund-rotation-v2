@@ -1,4 +1,4 @@
-"""Tests for safe, calendar-aware quote chunk deduplication."""
+"""Tests for safe quote chunk deduplication without calendar dependencies."""
 from __future__ import annotations
 
 import hashlib
@@ -6,7 +6,7 @@ import json
 import sqlite3
 import unittest
 
-from src.DT1.quote_backfill import completed_chunk_exists, iter_date_chunks
+from src.DT1.quote_backfill import _record_matches_master, completed_chunk_exists, iter_date_chunks
 
 
 class QuoteBackfillTests(unittest.TestCase):
@@ -22,11 +22,6 @@ class QuoteBackfillTests(unittest.TestCase):
     def setUp(self) -> None:
         self.conn = sqlite3.connect(":memory:")
         self.conn.executescript("""
-            CREATE TABLE exchange_calendar_versions (
-                version_id TEXT, version_name TEXT, exchange TEXT, status TEXT,
-                valid_from TEXT, valid_to TEXT
-            );
-            CREATE TABLE exchange_calendar_days (version_id TEXT, calendar_date TEXT, is_trading_day INTEGER);
             CREATE TABLE quote_ingestion_batches (
                 batch_id TEXT, source_id TEXT, requested_start TEXT, requested_end TEXT,
                 ingestion_status TEXT, raw_row_count INTEGER, persisted_record_count INTEGER,
@@ -43,12 +38,6 @@ class QuoteBackfillTests(unittest.TestCase):
                 close REAL, volume REAL, amount REAL, PRIMARY KEY(code,trade_date)
             );
         """)
-        self.conn.execute(
-            "INSERT INTO exchange_calendar_versions VALUES ('v1','CN-A-SHARE-2026-v1','SSE','VERIFIED','2026-01-01','2026-01-05')"
-        )
-        self.conn.executemany("INSERT INTO exchange_calendar_days VALUES ('v1',?,?)", [
-            ("2026-01-01",1),("2026-01-02",1),("2026-01-03",0),("2026-01-04",0),("2026-01-05",1),
-        ])
 
     def tearDown(self) -> None:
         self.conn.close()
@@ -71,13 +60,18 @@ class QuoteBackfillTests(unittest.TestCase):
                    ('b1','510720',?,?,?,'PASS','VALID',NULL)""", (day,ref,row_json),
             )
 
-    def test_resume_skips_only_complete_successful_calendar_coverage(self) -> None:
+    def test_resume_skips_complete_clean_batch_without_calendar_verification(self) -> None:
         self._insert_complete_batch()
         self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
     def test_resume_does_not_skip_incomplete_chunk(self) -> None:
         self._insert_complete_batch()
         self.conn.execute("DELETE FROM quote_ingestion_records WHERE trade_date='2026-01-05'")
+        self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+
+    def test_resume_does_not_skip_when_raw_rows_are_unaccounted_for(self) -> None:
+        self._insert_complete_batch()
+        self.conn.execute("UPDATE quote_ingestion_batches SET raw_row_count=4 WHERE batch_id='b1'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
     def test_resume_does_not_skip_invalid_or_conflicting_audit_copy(self) -> None:
@@ -89,15 +83,39 @@ class QuoteBackfillTests(unittest.TestCase):
         )
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
+    def test_record_match_rejects_non_object_json_payload(self) -> None:
+        row_json = "[]"
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.assertFalse(_record_matches_master(row_json, ref, (
+            "510720", "2026-01-01", 10.0, 10.0, 10.0, 10.0, 100.0, 1000.0,
+        )))
+
     def test_resume_does_not_skip_when_master_quote_differs_from_audit(self) -> None:
         self._insert_complete_batch()
         self.conn.execute("UPDATE daily_quotes SET close=99 WHERE trade_date='2026-01-05'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
-    def test_resume_does_not_skip_without_one_verified_calendar(self) -> None:
+    def test_resume_does_not_skip_when_same_row_has_wrong_source_audit_copy(self) -> None:
         self._insert_complete_batch()
-        self.conn.execute("UPDATE exchange_calendar_versions SET status='PENDING_REVIEW'")
+        payload = {"code":"510720","trade_date":"2026-01-01","open":10.0,"high":10.0,
+                   "low":10.0,"close":10.0,"volume":100.0,"amount":1000.0}
+        row_json = json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            """INSERT INTO quote_ingestion_batches VALUES
+               ('b2','other.provider','20260101','20260105','SUCCESS',
+                1,1,0,'2026-12-17T00:00:00+00:00','OTHER','VALID')"""
+        )
+        self.conn.execute(
+            """INSERT INTO quote_ingestion_records VALUES
+               ('b2','510720','2026-01-01',?,?,'PASS','VALID',NULL)""",
+            (ref,row_json),
+        )
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+
+    def test_resume_does_not_require_calendar_tables(self) -> None:
+        self._insert_complete_batch()
+        self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 """Append-only provenance audit for normalized ETF daily-quote ingestion.
 
 Rows are normalized from the Tencent/AKShare DataFrame, not raw HTTP payloads.
-A successful ingestion is not an exchange-calendar validation: accepted rows
-remain PENDING_CALENDAR until a pinned exchange calendar has been checked.
+Trading dates are determined operationally by valid, audited quote records;
+official exchange calendars are not a prerequisite for quote validity.
 """
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ INGESTION_STATUSES = {"SUCCESS", "EMPTY", "PARTIAL", "FAILED"}
 class QuoteIngestionRecord:
     code: str
     trade_date: str
-    open: float
-    high: float
-    low: float
-    close: float
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
     volume: float | None
     amount: float | None
 
@@ -111,31 +111,60 @@ def initialize_quote_audit_schema(conn: sqlite3.Connection) -> None:
             )
 
 
+def _same_number(left: object, right: object) -> bool:
+    if left is None or right is None:
+        return left is None and right is None
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    try:
+        return math.isfinite(float(left)) and math.isfinite(float(right)) and float(left) == float(right)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
     prices = {
         "open": record.open, "high": record.high,
         "low": record.low, "close": record.close,
     }
-    for name, value in prices.items():
-        if not math.isfinite(value):
-            return "INVALID", f"NON_FINITE_{name.upper()}"
-        if value <= 0:
-            return "INVALID", f"NON_POSITIVE_{name.upper()}"
-    if record.high < max(record.open, record.low, record.close):
-        return "INVALID", "INVALID_OHLC_HIGH"
-    if record.low > min(record.open, record.high, record.close):
-        return "INVALID", "INVALID_OHLC_LOW"
-    for name, value in (("volume", record.volume), ("amount", record.amount)):
-        if value is None:
-            return "INVALID", f"MISSING_{name.upper()}"
-        if not math.isfinite(value):
-            return "INVALID", f"NON_FINITE_{name.upper()}"
-        if value < 0:
-            return "INVALID", f"NEGATIVE_{name.upper()}"
-        if value == 0:
-            return "INVALID", f"ZERO_TRADE_{name.upper()}"
-    return "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"
+    normalized: dict[str, float] = {}
 
+    def numeric_value(name: str, value: object) -> tuple[float | None, str | None]:
+        if value is None:
+            return None, f"MISSING_{name.upper()}"
+        if isinstance(value, bool):
+            return None, f"INVALID_TYPE_{name.upper()}"
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None, f"NON_NUMERIC_{name.upper()}"
+        if not math.isfinite(number):
+            return None, f"NON_FINITE_{name.upper()}"
+        return number, None
+
+    for name, value in prices.items():
+        number, reason = numeric_value(name, value)
+        if reason is not None:
+            return "INVALID", reason
+        assert number is not None
+        if number <= 0:
+            return "INVALID", f"NON_POSITIVE_{name.upper()}"
+        normalized[name] = number
+    if normalized["high"] < max(normalized["open"], normalized["low"], normalized["close"]):
+        return "INVALID", "INVALID_OHLC_HIGH"
+    if normalized["low"] > min(normalized["open"], normalized["high"], normalized["close"]):
+        return "INVALID", "INVALID_OHLC_LOW"
+
+    for name, value in (("volume", record.volume), ("amount", record.amount)):
+        number, reason = numeric_value(name, value)
+        if reason is not None:
+            return "INVALID", reason
+        assert number is not None
+        if number < 0:
+            return "INVALID", f"NEGATIVE_{name.upper()}"
+        if number == 0:
+            return "INVALID", f"ZERO_TRADE_{name.upper()}"
+    return "VALID", None
 
 def _canonical_row(record: QuoteIngestionRecord) -> str:
     payload = asdict(record)
@@ -203,8 +232,7 @@ def save_quote_ingestion_batch(
             record.volume, record.amount,
         )
         if existing is not None and any(
-            (left is None) != (right is None)
-            or (left is not None and right is not None and float(left) != float(right))
+            not _same_number(left, right)
             for left, right in zip(existing, incoming_values)
         ):
             quality_status = "INVALID"
@@ -264,7 +292,7 @@ def save_quote_ingestion_batch(
             (
                 batch_id, SOURCE_ID, SOURCE_ENDPOINT, requested_start, requested_end,
                 fetched_at, len(rows), "UNVERIFIED", "PENDING_CALENDAR",
-                note or "Normalized source rows captured; exchange calendar not verified.",
+                note or "Normalized source rows captured; quote quality is checked independently of exchange calendars.",
                 ingestion_status, actual_raw_count, len(rejection_rows),
                 error_type, error_message,
             ),

@@ -51,6 +51,21 @@ class RunnerTests(unittest.TestCase):
         first_after_gap = next(x for x in observations if x.trade_date == "2026-01-08" and x.indicator_name == "macd_delta_hist")
         self.assertIsNone(first_after_gap.result.value)
         self.assertEqual(first_after_gap.result.status, "INSUFFICIENT")
+
+        # Every indicator must restart after the observed invalid quote row.
+        first_after_gap_rows = {
+            row.indicator_name: row for row in observations
+            if row.trade_date == "2026-01-08"
+        }
+        for name in (
+            "return_2d", "ma3", "volatility_2d",
+            "max_drawdown_3d", "average_amount_3d",
+        ):
+            self.assertIsNone(first_after_gap_rows[name].result.value, name)
+            self.assertEqual(first_after_gap_rows[name].result.status, "INSUFFICIENT", name)
+        for name in ("macd_ema_fast", "macd_ema_slow", "macd_dif", "macd_dea", "macd_hist"):
+            self.assertIsNone(first_after_gap_rows[name].result.value, name)
+
         ma_rows = [x for x in observations if x.indicator_name == "ma3"]
         self.assertEqual(ma_rows[-1].params["period"], 3)
         self.assertEqual(ma_rows[-1].input_price_basis, "cash-dividend-adjusted")

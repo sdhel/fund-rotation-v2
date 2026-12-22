@@ -46,17 +46,18 @@ DO UPDATE SET indicator_value = excluded.indicator_value;
 """
 
 
-def load_quote_history() -> dict[str, pd.DataFrame]:
-    """从SQLite读取ETF日线行情，按代码分组并按日期升序排列。"""
+def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.DataFrame]:
+    """读取ETF日线；盘中模拟可保留异常行以识别指标断点。"""
     conn: sqlite3.Connection = connect()
     try:
+        where_clause = "" if include_invalid_rows else "WHERE close IS NOT NULL AND close > 0"
         rows = cast(
-            list[tuple[str, str, float | None, float | None, float | None, float, float | None, float | None]],
+            list[tuple[str, str, float | None, float | None, float | None, float | None, float | None, float | None]],
             conn.execute(
-                """
+                f"""
                 SELECT code, trade_date, open, high, low, close, volume, amount
                 FROM daily_quotes
-                WHERE close IS NOT NULL AND close > 0
+                {where_clause}
                 ORDER BY code, trade_date
                 """
             ).fetchall(),
@@ -64,20 +65,36 @@ def load_quote_history() -> dict[str, pd.DataFrame]:
     finally:
         conn.close()
 
+    # Intraday simulations must also respect the same provenance gate as formal
+    # indicators. A numerically valid master row can still be conflicted by an
+    # inconsistent or invalid audit copy.
+    from src.DT3.DT3_1_indicators.verified_runner import _verified_source_ref
+
     grouped: dict[str, list[tuple[object, ...]]] = {}
-    for row in rows:
-        code = str(row[0])
-        grouped.setdefault(code, []).append(tuple(row[1:]))
+    verification_conn: sqlite3.Connection = connect()
+    try:
+        for row in rows:
+            code = str(row[0])
+            trade_date = str(row[1])
+            source_ok = (
+                _verified_source_ref(verification_conn, code, trade_date, tuple(row))
+                is not None
+            )
+            grouped.setdefault(code, []).append((*tuple(row[1:]), source_ok))
+    finally:
+        verification_conn.close()
 
     result: dict[str, pd.DataFrame] = {}
     for code, items in grouped.items():
         frame: pd.DataFrame = pd.DataFrame(
             items,
-            columns=("trade_date", "open", "high", "low", "close", "volume", "amount"),
+            columns=("trade_date", "open", "high", "low", "close", "volume", "amount", "source_ok"),
         )
         for column in ("open", "high", "low", "close", "volume", "amount"):
             frame[column] = pd.to_numeric(frame[column], errors="coerce")
-        frame = frame.dropna(subset=["close"]).sort_values("trade_date").reset_index(drop=True)
+        if not include_invalid_rows:
+            frame = frame.dropna(subset=["close"])
+        frame = frame.sort_values("trade_date").reset_index(drop=True)
         result[code] = frame
     return result
 
@@ -201,62 +218,19 @@ def save_indicators(
     *,
     replace_kdj_for_codes: Iterable[str] = (),
 ) -> int:
-    """以UPSERT方式保存指标；可按代码完整替换KDJ历史序列。"""
-    batch: list[IndicatorRecord] = list(records)
-    codes_to_replace: set[str] = set(replace_kdj_for_codes)
-    if not batch:
-        return 0
-
-    conn: sqlite3.Connection = connect()
-    try:
-        for code in codes_to_replace:
-            _ = conn.execute(
-                """
-                DELETE FROM indicators
-                WHERE code = ? AND indicator_name IN ('kdj_k', 'kdj_d', 'kdj_j')
-                """,
-                (code,),
-            )
-        _ = conn.executemany(_UPSERT_SQL, batch)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-    return len(batch)
+    """旧版未审计指标写入接口已停用；正式写入必须经过V3.2来源闸门。"""
+    raise NotImplementedError(
+        "legacy save_indicators is disabled; persist formal observations only "
+        "through the verified V3.2 database entry"
+    )
 
 
 def main() -> None:
-    """命令行入口：计算全部ETF历史指标并写入SQLite。"""
-    print("=" * 65)
-    print("基金轮动 V2.0 - 技术指标计算")
-    print("指标：MA5/20/60、MACD、KDJ、RSI14、收益率、波动率、回撤、量能")
-    print("=" * 65)
-
-    histories: dict[str, pd.DataFrame] = load_quote_history()
-    if not histories:
-        raise RuntimeError("daily_quotes没有可用行情，请先导入历史行情")
-
-    total_records: int = 0
-    successful: int = 0
-    for code, quotes in histories.items():
-        records: list[IndicatorRecord] = calculate_one(code, quotes)
-        if not records:
-            print(f"[跳过] {code}：没有可计算的行情数据")
-            continue
-        saved: int = save_indicators(records, replace_kdj_for_codes=(code,))
-        total_records += saved
-        successful += 1
-        print(
-            f"[成功] {code} | 行情 {len(quotes)} 日 | "
-            f"指标记录 {saved} 条 | 最新日期 {quotes.iloc[-1]['trade_date']}"
-        )
-
-    print("-" * 65)
-    print(f"处理ETF：{successful}/{len(histories)}只")
-    print(f"写入/更新指标：{total_records}条")
-    print("[完成] 技术指标计算结束。")
+    """旧版未复权指标CLI已停用，防止绕过正式来源审计和指标闸门。"""
+    raise NotImplementedError(
+        "legacy calculate_indicators.py CLI is disabled; use the verified "
+        "V3.2 database entry after adjustment and provenance checks are complete"
+    )
 
 
 if __name__ == "__main__":

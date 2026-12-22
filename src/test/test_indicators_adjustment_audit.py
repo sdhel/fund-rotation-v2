@@ -3,6 +3,8 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
+import src.DT3.DT3_1_indicators as indicators_api
+
 from src.DT3.DT3_1_indicators.adjustment_repository import (
     AdjustmentAuditRecord, save_adjustment_event_batch,
 )
@@ -10,21 +12,28 @@ from src.DT3.DT3_1_indicators.repository import initialize_indicator_schema
 
 
 class AdjustmentAuditTests(unittest.TestCase):
-    def test_cash_and_share_factors_are_stored_as_separate_event_types(self) -> None:
+    def test_legacy_writer_is_disabled_and_does_not_persist(self) -> None:
         conn = sqlite3.connect(":memory:")
         initialize_indicator_schema(conn)
-        rows = [
-            AdjustmentAuditRecord("CASH_DIVIDEND", "2026-12-15", "cash-1", .003,
-                                 1.001 / 1.004, "2026-12-01", "fund-notice:1"),
-            AdjustmentAuditRecord("SHARE_CHANGE", "2026-11-01", "share-1", 2.0,
-                                 .5, "2026-10-15", "fund-notice:2"),
-        ]
-        self.assertEqual(save_adjustment_event_batch(conn, "510720", "batch-1", rows), 2)
-        stored = conn.execute(
-            "SELECT event_type, adjustment_factor FROM indicator_adjustment_events ORDER BY event_type"
-        ).fetchall()
-        self.assertEqual(stored[0][0], "CASH_DIVIDEND")
-        self.assertEqual(stored[1][0], "SHARE_CHANGE")
+        row = AdjustmentAuditRecord(
+            "SHARE_CHANGE", "2026-11-01", "share-legacy", 2.0, .5,
+            "2026-10-15", "fund-notice:legacy",
+        )
+        with self.assertRaisesRegex(RuntimeError, "legacy adjustment-event writes are disabled"):
+            save_adjustment_event_batch(conn, "510720", "batch-legacy", [row])
+        count = conn.execute("SELECT COUNT(*) FROM indicator_adjustment_events").fetchone()[0]
+        self.assertEqual(count, 0)
+        conn.close()
+
+    def test_legacy_writer_is_not_exported_from_indicators_package(self) -> None:
+        self.assertFalse(hasattr(indicators_api, "save_adjustment_event_batch"))
+        self.assertFalse(hasattr(indicators_api, "AdjustmentAuditRecord"))
+
+    def test_empty_legacy_batch_is_also_disabled(self) -> None:
+        conn = sqlite3.connect(":memory:")
+        initialize_indicator_schema(conn)
+        with self.assertRaisesRegex(RuntimeError, "legacy adjustment-event writes are disabled"):
+            save_adjustment_event_batch(conn, "510720", "batch-empty", [])
         conn.close()
 
 

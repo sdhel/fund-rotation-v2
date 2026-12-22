@@ -69,6 +69,8 @@ def _json_value(value: object) -> object:
 
 
 def _to_price(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
     if value is None or bool(pd.isna(value)):
         return None
     try:
@@ -81,10 +83,8 @@ def _to_price(value: object) -> float | None:
 def parse_tencent_index_frame(
     index_code: str, frame: pd.DataFrame, start_date: str, end_date: str,
 ) -> tuple[list[IndexQuoteRecord], list[IndexQuoteRejection]]:
-    required = ("date", "open", "high", "low", "close")
-    missing = [name for name in required if name not in frame.columns]
-    if missing and not frame.empty:
-        raise ValueError(f"腾讯指数行情缺少字段：{missing}")
+    if "date" not in frame.columns and not frame.empty:
+        raise ValueError("腾讯指数行情缺少日期字段：date")
     start = pd.to_datetime(start_date, format="%Y%m%d")
     end = pd.to_datetime(end_date, format="%Y%m%d")
     records: list[IndexQuoteRecord] = []
@@ -106,15 +106,15 @@ def parse_tencent_index_frame(
             rejections.append(IndexQuoteRejection(row_index,row_json,"DUPLICATE_TRADE_DATE"))
             continue
         seen.add(trade_date)
-        prices = {name: _to_price(row[name]) for name in ("open","high","low","close")}
-        missing_prices = [name for name,value in prices.items() if value is None]
-        if missing_prices:
-            rejections.append(IndexQuoteRejection(
-                row_index,row_json,"MISSING_OR_NON_NUMERIC_OHLC:"+",".join(missing_prices)))
-            continue
+        prices = {
+            name: _to_price(row[name] if name in frame.columns else None)
+            for name in ("open", "high", "low", "close")
+        }
+        # A dated row with missing/non-numeric OHLC is still a quote observation.
+        # Persist it as INVALID so downstream indicators cannot mistake it for a holiday.
         records.append(IndexQuoteRecord(
-            index_code,trade_date,cast(float,prices["open"]),cast(float,prices["high"]),
-            cast(float,prices["low"]),cast(float,prices["close"]),row_json,
+            index_code, trade_date, prices["open"], prices["high"],
+            prices["low"], prices["close"], row_json,
         ))
     records.sort(key=lambda x:x.trade_date)
     return records,rejections
@@ -178,7 +178,7 @@ def run_collection(
                     requested_start=requested_start,requested_end=end_date,
                     records=records,rejections=rejections,raw_row_count=len(frame),
                     ingestion_status=status,
-                    note="Tencent index OHLC captured; HK/CN exchange calendar review remains separate.",
+                    note="Tencent index OHLC captured; quote quality is checked independently of exchange calendars.",
                 )
             finally:
                 save_conn.close()
@@ -221,7 +221,7 @@ def main() -> None:
     print("="*68)
     print("指数行情采集汇总：",totals)
     print("数据表：index_master / daily_index_quotes")
-    print("注意：采集成功仅表示数据已采集并通过OHLC基础校验；交易日历审核状态仍为PENDING_CALENDAR。")
+    print("注意：有效行情按OHLC质量及来源审计结果判定；交易日历仅作独立参考，不是行情入库或指标计算的前置条件。")
 
 
 if __name__=="__main__":

@@ -52,9 +52,10 @@ def _sample_dates(dates: Sequence[date], count: int) -> tuple[str | None, str | 
 def _calculate_etf_technical_batch_unchecked(data: TechnicalInput) -> list[IndicatorObservation]:
     """Calculate V3.2 technical factors for every valid ETF session.
 
-    Inputs must already pass source/calendar validation and cash-dividend plus
-    share-change adjustment. All session rows, including invalid ones, remain
-    present so cross-gap volatility and MACD histogram-change rules are testable.
+    Inputs must pass source and quality validation plus cash-dividend and
+    share-change adjustment. An invalid observed row splits the series: all
+    rolling and recursive indicators restart after that row. Missing dates do
+    not create bars and therefore do not split the series.
     """
     if data.run.instrument_type != "ETF":
         raise ValueError("this runner accepts ETF inputs only")
@@ -75,20 +76,30 @@ def _calculate_etf_technical_batch_unchecked(data: TechnicalInput) -> list[Indic
     valid_indices = [i for i, item in enumerate(quality) if item.valid]
     if not valid_indices:
         raise ValueError("no valid ETF trading sessions")
-    valid_bars = [data.bars[i] for i in valid_indices]
-    closes = [float(bar.close) for bar in valid_bars if bar.close is not None]
-    amounts = [float(bar.amount) for bar in valid_bars if bar.amount is not None]
-    valid_dates = [bar.session for bar in valid_bars]
-
-    # Full-series replay preserves EMA/MACD initialization and warmup across runs.
-    macd_out = macd(
-        closes, cfg.macd.fast_period, cfg.macd.slow_period,
-        cfg.macd.signal_period, cfg.macd.hist_multiplier, cfg.macd.warmup_period,
-    )
+    segments: list[list[int]] = []
+    for source_index in valid_indices:
+        if not segments or source_index != segments[-1][-1] + 1:
+            segments.append([])
+        segments[-1].append(source_index)
+    segment_info: dict[int, tuple[int, int, list[float], list[date], dict[str, list[Result]]]] = {}
+    for segment in segments:
+        segment_bars = [data.bars[i] for i in segment]
+        segment_closes = [float(bar.close) for bar in segment_bars if bar.close is not None]
+        segment_dates = [bar.session for bar in segment_bars]
+        segment_macd = macd(
+            segment_closes, cfg.macd.fast_period, cfg.macd.slow_period,
+            cfg.macd.signal_period, cfg.macd.hist_multiplier, cfg.macd.warmup_period,
+        )
+        for segment_position, source_index in enumerate(segment):
+            segment_info[source_index] = (
+                segment[0], segment_position, segment_closes, segment_dates, segment_macd,
+            )
     observations: list[IndicatorObservation] = []
     previous_valid_index: int | None = None
 
-    for valid_position, (source_index, bar) in enumerate(zip(valid_indices, valid_bars)):
+    for source_index in valid_indices:
+        bar = data.bars[source_index]
+        segment_start, valid_position, closes, valid_dates, macd_out = segment_info[source_index]
         trade_date = bar.session.isoformat()
         source_ref = data.source_refs[bar.session]
         prefix_prices = closes[:valid_position + 1]
@@ -127,18 +138,14 @@ def _calculate_etf_technical_batch_unchecked(data: TechnicalInput) -> list[Indic
                 valid_dates[0].isoformat(), trade_date, "price",
             ))
 
-        prefix_bars = data.bars[:source_index + 1]
+        prefix_bars = data.bars[segment_start:source_index + 1]
         vol_result = volatility(
             prefix_bars, cfg.volatility_period,
             cfg.annualization_factor, cfg.volatility_ddof,
         )
-        vol_pair_starts: list[date] = []
-        for j in range(1, len(prefix_bars)):
-            if quality[j].valid and quality[j - 1].valid:
-                vol_pair_starts.append(prefix_bars[j - 1].session)
         vol_start = (
-            vol_pair_starts[-cfg.volatility_period].isoformat()
-            if len(vol_pair_starts) >= cfg.volatility_period else None
+            prefix_bars[-(cfg.volatility_period + 1)].session.isoformat()
+            if len(prefix_bars) >= cfg.volatility_period + 1 else None
         )
         observations.append(IndicatorObservation(
             trade_date, f"volatility_{cfg.volatility_period}d", vol_result,
@@ -154,7 +161,10 @@ def _calculate_etf_technical_batch_unchecked(data: TechnicalInput) -> list[Indic
             source_ref, mdd_start, mdd_end, "%",
         ))
 
-        amount_result = average_amount(amounts[:valid_position + 1], cfg.average_amount_period)
+        prefix_amounts = [
+            float(item.amount) for item in prefix_bars if item.amount is not None
+        ]
+        amount_result = average_amount(prefix_amounts, cfg.average_amount_period)
         amount_start, amount_end = _sample_dates(prefix_dates, cfg.average_amount_period)
         observations.append(IndicatorObservation(
             trade_date, f"average_amount_{cfg.average_amount_period}d", amount_result,
@@ -190,10 +200,11 @@ class IndexTechnicalInput:
 def _calculate_index_technical_batch_unchecked(
     data: IndexTechnicalInput,
 ) -> list[IndicatorObservation]:
-    """Calculate price-only INDEX factors after caller-side source/calendar checks.
+    """Calculate price-only INDEX factors after caller-side source/quality checks.
 
-    Unlike ETF execution, INDEX OHLC does not require volume/amount and never
-    calculates ETF turnover or fund corporate-action indicators.
+    An invalid observed row splits the series and resets all indicator
+    histories. Missing dates create no bars and do not split the series.
+    INDEX OHLC does not require volume/amount or ETF turnover indicators.
     """
     if data.run.instrument_type != "INDEX":
         raise ValueError("this runner accepts INDEX inputs only")
@@ -216,17 +227,30 @@ def _calculate_index_technical_batch_unchecked(
     valid_indices = [i for i, item in enumerate(quality) if item.valid]
     if not valid_indices:
         raise ValueError("no valid INDEX trading sessions")
-    valid_bars = [data.bars[i] for i in valid_indices]
-    closes = [float(bar.close) for bar in valid_bars if bar.close is not None]
-    valid_dates = [bar.session for bar in valid_bars]
-    macd_out = macd(
-        closes, cfg.macd.fast_period, cfg.macd.slow_period,
-        cfg.macd.signal_period, cfg.macd.hist_multiplier, cfg.macd.warmup_period,
-    )
+    segments: list[list[int]] = []
+    for source_index in valid_indices:
+        if not segments or source_index != segments[-1][-1] + 1:
+            segments.append([])
+        segments[-1].append(source_index)
+    segment_info: dict[int, tuple[int, int, list[float], list[date], dict[str, list[Result]]]] = {}
+    for segment in segments:
+        segment_bars = [data.bars[i] for i in segment]
+        segment_closes = [float(bar.close) for bar in segment_bars if bar.close is not None]
+        segment_dates = [bar.session for bar in segment_bars]
+        segment_macd = macd(
+            segment_closes, cfg.macd.fast_period, cfg.macd.slow_period,
+            cfg.macd.signal_period, cfg.macd.hist_multiplier, cfg.macd.warmup_period,
+        )
+        for segment_position, source_index in enumerate(segment):
+            segment_info[source_index] = (
+                segment[0], segment_position, segment_closes, segment_dates, segment_macd,
+            )
     observations: list[IndicatorObservation] = []
     previous_valid_index: int | None = None
 
-    for valid_position, (source_index, bar) in enumerate(zip(valid_indices, valid_bars)):
+    for source_index in valid_indices:
+        bar = data.bars[source_index]
+        segment_start, valid_position, closes, valid_dates, macd_out = segment_info[source_index]
         trade_date = bar.session.isoformat()
         source_ref = data.source_refs[bar.session]
         prefix_prices = closes[:valid_position + 1]
@@ -263,19 +287,14 @@ def _calculate_index_technical_batch_unchecked(
                 data.input_price_basis, source_ref,
                 valid_dates[0].isoformat(), trade_date, "index-point",
             ))
-        prefix_bars = data.bars[:source_index + 1]
+        prefix_bars = data.bars[segment_start:source_index + 1]
         vol_result = volatility(
             prefix_bars, cfg.volatility_period,
             cfg.annualization_factor, cfg.volatility_ddof, "INDEX",
         )
-        vol_pair_starts = [
-            prefix_bars[j - 1].session
-            for j in range(1, len(prefix_bars))
-            if quality[j].valid and quality[j - 1].valid
-        ]
         vol_start = (
-            vol_pair_starts[-cfg.volatility_period].isoformat()
-            if len(vol_pair_starts) >= cfg.volatility_period else None
+            prefix_bars[-(cfg.volatility_period + 1)].session.isoformat()
+            if len(prefix_bars) >= cfg.volatility_period + 1 else None
         )
         observations.append(IndicatorObservation(
             trade_date, f"volatility_{cfg.volatility_period}d", vol_result,

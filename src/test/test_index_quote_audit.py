@@ -41,12 +41,12 @@ class IndexQuoteAuditTests(unittest.TestCase):
             requested_start="20261216", requested_end="20261216", records=records,
         )
 
-    def test_saves_index_quote_separately_and_pending_calendar(self) -> None:
+    def test_saves_quality_valid_index_quote_separately_without_calendar(self) -> None:
         batch, count = self.save([self.record()])
         self.assertEqual(count, 1)
         self.assertEqual(self.conn.execute(
             "SELECT open,high,low,close,quality_status FROM daily_index_quotes"
-        ).fetchone(), (100.0, 102.0, 99.0, 101.0, "PENDING_CALENDAR"))
+        ).fetchone(), (100.0, 102.0, 99.0, 101.0, "VALID"))
         audit = self.conn.execute(
             "SELECT source_id,ingestion_status,quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
             (batch,),
@@ -71,15 +71,53 @@ class IndexQuoteAuditTests(unittest.TestCase):
             (batch,),
         ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
 
-    def test_invalid_ohlc_is_audited_but_not_inserted_into_daily_table(self) -> None:
+    def test_nonnumeric_conflicting_repeat_is_audited_without_crashing(self) -> None:
+        self.save([self.record(101.0)])
+        bad = IndexQuoteRecord(
+            "000300", "2026-12-16", 100.0, 102.0, 99.0, "bad", "{}",
+        )
+        batch, count = self.save([bad])
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT close,quality_status FROM daily_index_quotes WHERE index_code='000300'"
+        ).fetchone(), (101.0, "VALID"))
+        self.assertEqual(self.conn.execute(
+            "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE batch_id=?",
+            (batch,),
+        ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
+
+    def test_invalid_ohlc_is_saved_to_daily_table_and_marked_invalid(self) -> None:
         bad = IndexQuoteRecord("000300", "2026-12-16", 100.0, 98.0, 99.0, 101.0, "{}")
         batch, count = self.save([bad])
-        self.assertEqual(count, 0)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM daily_index_quotes").fetchone()[0], 0)
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT open,high,low,close,quality_status,quality_reason FROM daily_index_quotes"
+        ).fetchone(), (100.0, 98.0, 99.0, 101.0, "INVALID", "INVALID_OHLC_HIGH"))
         self.assertEqual(self.conn.execute(
             "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE batch_id=?",
             (batch,),
         ).fetchone(), ("INVALID", "INVALID_OHLC_HIGH"))
+
+    def test_missing_ohlc_is_saved_as_invalid_dated_quote(self) -> None:
+        bad = IndexQuoteRecord("000300", "2026-12-16", 100.0, None, 99.0, 101.0, "{}")
+        self.save([bad])
+        self.assertEqual(self.conn.execute(
+            "SELECT trade_date,high,quality_status,quality_reason FROM daily_index_quotes"
+        ).fetchone(), ("2026-12-16", None, "INVALID", "MISSING_HIGH"))
+
+    def test_boolean_index_price_is_saved_as_invalid_observation(self) -> None:
+        bad = IndexQuoteRecord(
+            "000300", "2026-12-16", True, 102.0, 99.0, 101.0, "{}",
+        )
+        batch, count = self.save([bad])
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT open,quality_status,quality_reason FROM daily_index_quotes"
+        ).fetchone(), (1.0, "INVALID", "INVALID_TYPE_OPEN"))
+        self.assertEqual(self.conn.execute(
+            "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE batch_id=?",
+            (batch,),
+        ).fetchone(), ("INVALID", "INVALID_TYPE_OPEN"))
 
     def test_duplicate_date_in_batch_fails_before_any_write(self) -> None:
         with self.assertRaises(ValueError):

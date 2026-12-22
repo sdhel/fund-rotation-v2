@@ -18,7 +18,7 @@ from .DT1_3_quote_audit import (
 )
 
 QuoteRecord: TypeAlias = tuple[
-    str, str, float, float, float, float, float | None, float | None
+    str, str, float | None, float | None, float | None, float | None, float | None, float | None
 ]
 
 
@@ -71,10 +71,17 @@ def fetch_from_eastmoney(code: str, start_date: str, end_date: str) -> pd.DataFr
 
 
 def to_float(value: object) -> float | None:
-    """将行情数值安全转换为float，缺失值返回None。"""
-    if value is None or bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+    """将行情数值安全转换为有限float；缺失、非数字或非有限值返回None。"""
+    if value is None or isinstance(value, bool):
         return None
-    return float(cast(str | float | int, value))
+    try:
+        if bool(pd.isna(value)):  # pyright: ignore[reportUnknownMemberType]
+            return None
+        number = float(cast(str | float | int, value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    import math
+    return number if math.isfinite(number) else None
 
 
 def _json_safe(value: object) -> object:
@@ -117,15 +124,14 @@ def parse_tencent_frame(
     end_date: str,
 ) -> QuoteParseResult:
     """Preserve each returned DataFrame row as accepted quote or explicit rejection."""
-    required = ["日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"]
-    missing = [column for column in required if column not in df.columns]
-    if missing and not df.empty:
-        raise ValueError(f"腾讯行情字段缺失：{missing}")
+    if "日期" not in df.columns and not df.empty:
+        raise ValueError("腾讯行情缺少日期字段：日期")
 
     start = pd.to_datetime(start_date, format="%Y%m%d")
     end = pd.to_datetime(end_date, format="%Y%m%d")
     records: list[QuoteRecord] = []
     rejections: list[QuoteIngestionRejection] = []
+    seen_trade_dates: set[str] = set()
 
     for row_index, (_, row) in enumerate(df.iterrows()):
         row_json = _source_row_json(code, row)
@@ -147,24 +153,25 @@ def parse_tencent_frame(
                 row_index, row_json, "OUTSIDE_REQUESTED_DATE_RANGE"
             ))
             continue
-
-        open_price = to_float(row["开盘"])
-        high_price = to_float(row["最高"])
-        low_price = to_float(row["最低"])
-        close_price = to_float(row["收盘"])
-        if any(value is None for value in (
-            open_price, high_price, low_price, close_price
-        )):
+        normalized_date = trade_date.strftime("%Y-%m-%d")
+        if normalized_date in seen_trade_dates:
             rejections.append(QuoteIngestionRejection(
-                row_index, row_json, "MISSING_OR_NON_NUMERIC_OHLC"
+                row_index, row_json, "DUPLICATE_TRADE_DATE"
             ))
             continue
+        seen_trade_dates.add(normalized_date)
 
-        volume = to_float(row["成交量"])
-        amount = to_float(row["成交额"])
+        # A dated source row is an observed quote even when one or more
+        # market fields are missing or malformed. Keep it for INVALID auditing.
+        open_price = to_float(row.get("开盘"))
+        high_price = to_float(row.get("最高"))
+        low_price = to_float(row.get("最低"))
+        close_price = to_float(row.get("收盘"))
+        volume = to_float(row.get("成交量"))
+        amount = to_float(row.get("成交额"))
         records.append((
             code,
-            trade_date.strftime("%Y-%m-%d"),
+            normalized_date,
             cast(float, open_price),
             cast(float, high_price),
             cast(float, low_price),
@@ -321,8 +328,8 @@ def main() -> None:
                     status = "EMPTY"
 
                 note = (
-                    "Tencent/AKShare DataFrame parsed; official calendar validation "
-                    "must be run separately."
+                    "Tencent/AKShare DataFrame parsed; quote quality and source audit "
+                    "determine indicator eligibility independently of exchange calendars."
                 )
                 _, count = save_quotes(
                     result.records,
@@ -382,7 +389,7 @@ def main() -> None:
     if stop_reason:
         print(f"[停止] {stop_reason}")
     print("注意：安全去重默认开启；--force仅用于人工复核。发现同日数据差异时保留旧行情并将新审计记录标记为INVALID，不自动覆盖。")
-    print("采集成功不等于行情质量VALID；采集后仍须单独运行日历核验和来源审计。")
+    print("采集成功不等于行情质量VALID；仍须通过OHLCV质量检查、来源哈希及主表一致性审计。")
 
 
 if __name__ == "__main__":

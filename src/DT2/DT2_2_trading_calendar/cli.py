@@ -11,7 +11,7 @@ from .calendar import (
     import_official_calendar,
     initialize_trading_calendar_schema,
     revoke_calendar_version,
-    validate_and_update_quote_audit,
+    validate_quote_calendar,
     verify_calendar_version,
 )
 
@@ -68,7 +68,7 @@ def _load_source_manifest(path: Path) -> list[dict[str, object]]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="官方交易所交易日历导入与行情核验")
+    parser = argparse.ArgumentParser(description="官方交易所交易日历导入与独立日期参考核验")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     importer = subparsers.add_parser("import", help="导入官方公告整理的完整日历CSV")
@@ -92,16 +92,16 @@ def main() -> None:
     verifier.add_argument("--verified-by", required=True)
     verifier.add_argument("--verification-note", required=True)
 
-    validator = subparsers.add_parser("validate", help="按已验证的官方日历核验某ETF或指数某交易日")
+    validator = subparsers.add_parser("validate", help="独立参考官方日历核验某ETF或指数日期；不修改行情质量")
     validator.add_argument("--code", required=True)
     validator.add_argument("--date", required=True, help="YYYY-MM-DD")
 
     bulk_validator = subparsers.add_parser(
-        "validate-indexes", help="按已验证的市场日历批量核验全部指数行情日期"
+        "validate-indexes", help="独立参考市场日历批量核验指数日期；不修改行情质量"
     )
     bulk_validator.add_argument("--code", help="可选，只核验一个指数代码")
 
-    revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本并回退行情质量状态")
+    revoker = subparsers.add_parser("revoke", help="撤销错误或失效的日历版本；不改变行情质量状态")
     revoker.add_argument("--exchange", choices=("SSE","HKEX"), required=True)
     revoker.add_argument("--version", required=True)
     revoker.add_argument("--revoked-by", required=True)
@@ -141,9 +141,9 @@ def main() -> None:
             )
             print(f"[完成] 日历版本已复核并启用：{version_id}")
             print("[状态] VERIFIED")
-            print("[说明] 未自动修改任何行情审计状态；需单独执行行情日期核验。")
+            print("[说明] 日历复核仅更新日历元数据；行情质量按行情自身质量和来源审计独立判定。")
         elif args.command == "validate":
-            result = validate_and_update_quote_audit(conn, args.code, args.date)
+            result = validate_quote_calendar(conn, args.code, args.date)
             print(f"代码：{args.code} | 日期：{args.date} | 日历：{result.exchange}")
             print(f"状态：{result.status} | 原因：{result.reason} | 日历版本：{result.version_name}")
         elif args.command == "validate-indexes":
@@ -161,7 +161,7 @@ def main() -> None:
             rows = conn.execute(query, parameters).fetchall()
             totals = {"VALID": 0, "INVALID": 0, "PENDING_CALENDAR": 0}
             for code, trade_date in rows:
-                result = validate_and_update_quote_audit(conn, str(code), str(trade_date))
+                result = validate_quote_calendar(conn, str(code), str(trade_date))
                 totals[result.status] = totals.get(result.status, 0) + 1
             print(f"[完成] 指数行情日期核验：总计 {len(rows)} 条")
             print(f"[VALID] {totals['VALID']} | [INVALID] {totals['INVALID']} | [PENDING_CALENDAR] {totals['PENDING_CALENDAR']}")
@@ -171,7 +171,7 @@ def main() -> None:
                 revoked_by=args.revoked_by, revocation_note=args.reason,
             )
             print(f"[完成] 已撤销 {args.exchange} 日历版本 {args.version}")
-            print(f"[回退] {affected} 条行情审计记录已回退为 PENDING_CALENDAR")
+            print(f"[行情质量] 未修改行情审计记录（受影响记录数：{affected}）")
     finally:
         conn.close()
 

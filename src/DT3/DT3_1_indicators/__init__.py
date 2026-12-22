@@ -1,5 +1,4 @@
 """Versioned, parameter-explicit indicator calculations for fund-rotation V2.0."""
-from .adjustment_repository import AdjustmentAuditRecord, save_adjustment_event_batch
 from .config_loader import load_formal_technical_config
 from .core import (
     DividendEvent, OHLCBar, Result, ShareChangeEvent,
@@ -30,7 +29,7 @@ from .specialized import (
 )
 
 __all__ = [
-    "AdjustmentAuditRecord", "AnnualDividendTotals", "BarQuality", "DividendEvent",
+    "AnnualDividendTotals", "BarQuality", "DividendEvent",
     "FormalTechnicalConfig", "IndicatorObservation", "IndicatorRun", "InputQualityRecord",
     "MACDConfig", "OHLCBar", "Result", "ShareChangeEvent", "TechnicalInput",
     "FORMULA_VERSION", "annual_dividend_totals_current_share_basis", "average_amount",
@@ -43,7 +42,7 @@ __all__ = [
     "initialize_indicator_schema", "initialize_quality_schema", "initialize_v32_schema",
     "kdj", "kdj_exchange_sessions", "load_formal_technical_config", "macd",
     "macd_exchange_sessions", "ma_n", "max_drawdown", "mean_n", "return_n",
-    "rsi", "rsi_exchange_sessions", "save_adjustment_event_batch",
+    "rsi", "rsi_exchange_sessions",
     "save_indicator_batch", "save_input_quality_batch", "stdev",
     "validate_ohlcv_sessions", "volatility", "volatility_exchange_sessions",
 ]

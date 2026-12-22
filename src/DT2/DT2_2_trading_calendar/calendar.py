@@ -571,108 +571,18 @@ def verify_calendar_version(
 def _invalidate_calendar_audits(
     conn: sqlite3.Connection, version_id: str, version_name: str, action: str,
 ) -> int:
-    """Snapshot prior decisions, then return affected quote audits to pending."""
-    required = {"quote_ingestion_records", "quote_ingestion_batches"}
-    index_required = {"index_quote_ingestion_records", "index_quote_ingestion_batches"}
-    present = {
-        str(row[0]) for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        ).fetchall()
-    }
-    if not required.issubset(present) and not index_required.issubset(present):
-        return 0
-    rows = []
-    if required.issubset(present):
-        rows = conn.execute(
-            """SELECT r.batch_id,r.code,r.trade_date,r.indicator_quality_status,
-                      r.indicator_quality_reason,b.calendar_version
-               FROM quote_ingestion_records r
-               JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
-               WHERE b.calendar_version=?""", (version_name,)
-        ).fetchall()
-    now = datetime.now(timezone.utc).isoformat()
-    affected = 0
-    for batch_id, code, trade_date, quality, reason, batch_version in rows:
-        conn.execute(
-            """INSERT INTO exchange_calendar_audit_history
-               (action,version_id,batch_id,code,trade_date,previous_quality_status,
-                previous_quality_reason,previous_batch_calendar_version,recorded_at)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
-            (action, version_id, batch_id, code, trade_date, quality, reason, batch_version, now),
-        )
-        reset_calendar_decision = str(quality) != "INVALID" or str(reason) == "DATE_NOT_EXCHANGE_TRADING_DAY"
-        next_status = "PENDING_CALENDAR" if reset_calendar_decision else "INVALID"
-        next_reason = f"CALENDAR_VERSION_{action}" if reset_calendar_decision else reason
-        conn.execute(
-            """UPDATE quote_ingestion_records SET indicator_quality_status=?,
-               indicator_quality_reason=? WHERE batch_id=? AND code=? AND trade_date=?""",
-            (next_status, next_reason, batch_id, code, trade_date),
-        )
-        conn.execute(
-            "UPDATE quote_ingestion_batches SET quality_status='PENDING_CALENDAR' WHERE batch_id=?",
-            (batch_id,),
-        )
-        affected += 1
-    if index_required.issubset(present):
-        index_rows = conn.execute(
-            """SELECT r.batch_id,r.index_code,r.trade_date,r.quality_status,r.quality_reason,
-                      COALESCE(b.calendar_version,'UNVERIFIED')
-               FROM index_quote_ingestion_records r
-               JOIN index_quote_ingestion_batches b ON b.batch_id=r.batch_id
-               WHERE b.calendar_version=?""", (version_name,)
-        ).fetchall()
-        for batch_id, code, trade_date, quality, reason, batch_version in index_rows:
-            conn.execute(
-                """INSERT INTO exchange_calendar_audit_history
-                   (action,version_id,batch_id,code,trade_date,previous_quality_status,
-                    previous_quality_reason,previous_batch_calendar_version,recorded_at)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
-                (action, version_id, batch_id, code, trade_date, quality, reason, batch_version, now),
-            )
-            reset_calendar_decision = str(quality) != "INVALID" or str(reason) == "DATE_NOT_EXCHANGE_TRADING_DAY"
-            next_status = "PENDING_CALENDAR" if reset_calendar_decision else "INVALID"
-            next_reason = f"CALENDAR_VERSION_{action}" if reset_calendar_decision else reason
-            conn.execute(
-                """UPDATE index_quote_ingestion_records SET quality_status=?,quality_reason=?
-                   WHERE batch_id=? AND index_code=? AND trade_date=?""",
-                (next_status, next_reason, batch_id, code, trade_date),
-            )
-            conn.execute(
-                "UPDATE index_quote_ingestion_batches SET quality_status='PENDING_CALENDAR' WHERE batch_id=?",
-                (batch_id,),
-            )
-            affected += 1
-        if index_rows:
-            for code, trade_date in sorted({(str(row[1]), str(row[2])) for row in index_rows}):
-                statuses = conn.execute(
-                    """SELECT quality_status,quality_reason FROM index_quote_ingestion_records
-                       WHERE index_code=? AND trade_date=?""", (code, trade_date)
-                ).fetchall()
-                if any(str(row[0]) == "INVALID" for row in statuses):
-                    main_status = "INVALID"
-                    main_reason = next((str(row[1]) for row in statuses
-                                        if str(row[0]) == "INVALID" and row[1]),
-                                       "INDEX_SOURCE_OR_CALENDAR_INVALID")
-                elif any(str(row[0]) != "VALID" for row in statuses):
-                    main_status, main_reason = "PENDING_CALENDAR", f"CALENDAR_VERSION_{action}"
-                else:
-                    main_status, main_reason = "VALID", None
-                conn.execute(
-                    """UPDATE daily_index_quotes SET quality_status=?,quality_reason=?
-                       WHERE index_code=? AND trade_date=?""",
-                    (main_status, main_reason, code, trade_date),
-                )
-    return affected
-
+    """Compatibility no-op: calendar changes never alter quote-quality audits."""
+    _ = (conn, version_id, version_name, action)
+    return 0
 
 def revoke_calendar_version(
     conn: sqlite3.Connection, *, exchange: str, version_name: str,
     revoked_by: str, revocation_note: str,
 ) -> int:
-    """Revoke one calendar version and invalidate every quote decision based on it.
+    """Revoke calendar reference metadata without changing ETF or index quote quality.
 
-    Prior quote-quality decisions are copied to exchange_calendar_audit_history
-    before current audit rows are returned to PENDING_CALENDAR.
+    The return value is retained for compatibility and is always zero because
+    calendar lifecycle changes no longer invalidate quote-ingestion decisions.
     """
     if exchange not in EXCHANGE_HOSTS:
         raise ValueError("exchange must be SSE or HKEX")
@@ -770,88 +680,5 @@ def validate_quote_calendar(
 def validate_and_update_quote_audit(
     conn: sqlite3.Connection, code: str, trade_date: str
 ) -> CalendarValidation:
-    """Update all ETF or index audit copies and the corresponding quote master row."""
-    result = validate_quote_calendar(conn, code, trade_date)
-    present = {str(r[0]) for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'"
-    ).fetchall()}
-    etf_audits = []
-    index_audits = []
-    if "quote_ingestion_records" in present:
-        etf_audits = conn.execute(
-            """SELECT batch_id,ingestion_validation,indicator_quality_status,indicator_quality_reason
-               FROM quote_ingestion_records WHERE code=? AND trade_date=?""", (code, trade_date)
-        ).fetchall()
-    if "index_quote_ingestion_records" in present:
-        index_audits = conn.execute(
-            """SELECT batch_id,ingestion_validation,quality_status,quality_reason
-               FROM index_quote_ingestion_records WHERE index_code=? AND trade_date=?""",
-            (code, trade_date)
-        ).fetchall()
-    if not etf_audits and not index_audits:
-        return result
-
-    conn.execute("BEGIN")
-    try:
-        for batch_id, ingestion_status, current_status, current_reason in etf_audits:
-            if ingestion_status != "PASS" or current_status == "INVALID":
-                final_status, final_reason = "INVALID", current_reason or "INGESTION_VALIDATION_FAILED"
-            else:
-                final_status, final_reason = result.status, result.reason
-            conn.execute(
-                """UPDATE quote_ingestion_records SET indicator_quality_status=?,indicator_quality_reason=?
-                   WHERE batch_id=? AND code=? AND trade_date=?""",
-                (final_status, final_reason, batch_id, code, trade_date)
-            )
-            remaining = conn.execute(
-                "SELECT COUNT(*) FROM quote_ingestion_records WHERE batch_id=? AND indicator_quality_status<>'VALID'",
-                (batch_id,)
-            ).fetchone()[0]
-            conn.execute(
-                "UPDATE quote_ingestion_batches SET calendar_version=?,quality_status=? WHERE batch_id=?",
-                (result.version_name or "UNVERIFIED",
-                 "CALENDAR_VERIFIED" if remaining == 0 else "PENDING_CALENDAR", batch_id)
-            )
-
-        for batch_id, ingestion_status, current_status, current_reason in index_audits:
-            if ingestion_status != "PASS" or current_status == "INVALID":
-                final_status, final_reason = "INVALID", current_reason or "INGESTION_VALIDATION_FAILED"
-            else:
-                final_status, final_reason = result.status, result.reason
-            conn.execute(
-                """UPDATE index_quote_ingestion_records SET quality_status=?,quality_reason=?
-                   WHERE batch_id=? AND index_code=? AND trade_date=?""",
-                (final_status, final_reason, batch_id, code, trade_date)
-            )
-            remaining = conn.execute(
-                "SELECT COUNT(*) FROM index_quote_ingestion_records WHERE batch_id=? AND quality_status<>'VALID'",
-                (batch_id,)
-            ).fetchone()[0]
-            conn.execute(
-                "UPDATE index_quote_ingestion_batches SET calendar_version=?,quality_status=? WHERE batch_id=?",
-                (result.version_name or "UNVERIFIED",
-                 "CALENDAR_VERIFIED" if remaining == 0 else "PENDING_CALENDAR", batch_id)
-            )
-
-        if index_audits:
-            statuses = conn.execute(
-                "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE index_code=? AND trade_date=?",
-                (code, trade_date)
-            ).fetchall()
-            if any(str(row[0]) == "INVALID" for row in statuses):
-                main_status = "INVALID"
-                main_reason = next((str(row[1]) for row in statuses if str(row[0]) == "INVALID" and row[1]),
-                                   "INDEX_SOURCE_OR_CALENDAR_INVALID")
-            elif any(str(row[0]) != "VALID" for row in statuses):
-                main_status, main_reason = "PENDING_CALENDAR", result.reason or "INDEX_AUDIT_NOT_FULLY_VERIFIED"
-            else:
-                main_status, main_reason = "VALID", None
-            conn.execute(
-                "UPDATE daily_index_quotes SET quality_status=?,quality_reason=? WHERE index_code=? AND trade_date=?",
-                (main_status, main_reason, code, trade_date)
-            )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return result
+    """Compatibility wrapper that validates calendar metadata without changing quote quality."""
+    return validate_quote_calendar(conn, code, trade_date)

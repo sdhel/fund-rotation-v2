@@ -192,32 +192,43 @@ def macd(
 def _validate_bars(
     bars: Sequence[OHLCBar], instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> list[bool]:
-    """Validate OHLC bars; only ETF inputs require turnover fields."""
+    """Validate OHLC bars; reject booleans and malformed numbers at this boundary."""
     if instrument_type not in {"ETF", "INDEX"}:
         raise ValueError("instrument_type must be ETF or INDEX")
+
+    def finite_number(value: object) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if isfinite(number) else None
+
     valid: list[bool] = []
     previous_date: date | None = None
     for bar in bars:
         if previous_date is not None and bar.session <= previous_date:
             raise ValueError("bars must be strictly ordered by session date")
         previous_date = bar.session
-        values = (bar.open, bar.high, bar.low, bar.close)
-        ok = bar.is_exchange_session and bar.source_ok and all(
-            x is not None and isfinite(float(x)) and float(x) > 0 for x in values
+        o, h, l, c = (
+            finite_number(bar.open), finite_number(bar.high),
+            finite_number(bar.low), finite_number(bar.close),
+        )
+        ok = (
+            bar.is_exchange_session and bar.source_ok
+            and all(value is not None and value > 0 for value in (o, h, l, c))
         )
         if ok:
-            o, h, l, c = (float(x) for x in values)  # type: ignore[arg-type]
+            assert o is not None and h is not None and l is not None and c is not None
             ok = h >= max(o, l, c) and l <= min(o, h, c)
         if ok and instrument_type == "ETF":
-            if bar.volume is None or bar.amount is None:
-                ok = False
-            else:
-                ok = (
-                    isfinite(float(bar.volume))
-                    and isfinite(float(bar.amount))
-                    and float(bar.volume) > 0
-                    and float(bar.amount) > 0
-                )
+            volume = finite_number(bar.volume)
+            amount = finite_number(bar.amount)
+            ok = (
+                volume is not None and amount is not None
+                and volume > 0 and amount > 0
+            )
         valid.append(bool(ok))
     return valid
 
@@ -294,18 +305,30 @@ def rsi(
     expected = {"SMA": "ROLLING_WINDOW", "EMA": "FIRST_N_CHANGE_SMA", "WILDER": "FIRST_N_CHANGE_SMA"}
     if smoothing_method not in expected or initialization_method != expected[smoothing_method]:
         raise ValueError("initialization_method does not match smoothing_method")
-    if consecutive_valid is not None and len(consecutive_valid) != len(closes):
-        raise ValueError("consecutive_valid length must match closes")
+    if consecutive_valid is not None:
+        if len(consecutive_valid) != len(closes):
+            raise ValueError("consecutive_valid length must match closes")
+        if any(not isinstance(value, bool) for value in consecutive_valid):
+            raise ValueError("consecutive_valid values must be booleans")
+
+    def valid_close(value: object) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if isfinite(number) and number > 0 else None
+
+    normalized = [valid_close(value) for value in closes]
     changes: list[float | None] = [None] * len(closes)
     for i in range(1, len(closes)):
-        ok = closes[i] is not None and closes[i - 1] is not None
+        ok = normalized[i] is not None and normalized[i - 1] is not None
         if consecutive_valid is not None:
             ok = ok and consecutive_valid[i] and consecutive_valid[i - 1]
         if ok:
-            a, b = float(closes[i]), float(closes[i - 1])  # type: ignore[arg-type]
-            if not isfinite(a) or not isfinite(b) or a <= 0 or b <= 0:
-                raise ValueError("closes must be positive finite values")
-            changes[i] = a - b
+            assert normalized[i] is not None and normalized[i - 1] is not None
+            changes[i] = normalized[i] - normalized[i - 1]
     gains = [None if x is None else max(x, 0.0) for x in changes]
     losses = [None if x is None else max(-x, 0.0) for x in changes]
     avg_gain = _smooth(gains, rsi_period, smoothing_method)
@@ -467,6 +490,13 @@ def dividend_adjusted_prices(
             raise ValueError("same-day share-change ordering is unverified")
 
     eligible_divs = [e for e in dividends if e.announcement_date <= as_of and e.ex_date <= as_of]
+    # A same-day cash distribution and share-unit change can depend on the
+    # legal order and the per-unit share basis. Do not assume the factors
+    # commute merely because both can be represented as multipliers.
+    share_dates = {event.effective_date for event in eligible_shares}
+    dividend_dates = {event.ex_date for event in eligible_divs}
+    if share_dates & dividend_dates:
+        raise ValueError("same-day cash dividend/share change ordering and share basis are unverified")
     for e in eligible_divs:
         _finite(e.cash_per_unit, "cash_per_unit")
         if e.cash_per_unit <= 0 or not e.source_verified:

@@ -95,7 +95,7 @@ class IndexCalendarTests(unittest.TestCase):
         self.assertEqual(result.reason, "OFFICIAL_CALENDAR_NOT_AVAILABLE")
         self.assertEqual(result.exchange, "HKEX")
 
-    def test_hk_calendar_validation_updates_all_duplicate_audits_and_main_quote(self) -> None:
+    def test_hk_calendar_validation_does_not_change_quote_audits(self) -> None:
         record = IndexQuoteRecord(
             "HSTECH", "2026-12-14", 5000.0, 5100.0, 4900.0, 5050.0, "{}"
         )
@@ -127,7 +127,7 @@ class IndexCalendarTests(unittest.TestCase):
             """SELECT calendar_version,quality_status FROM index_quote_ingestion_batches
                WHERE batch_id IN (?,?) ORDER BY batch_id""", (first_batch, second_batch)
         ).fetchall()
-        self.assertEqual(batches, [("HKEX-2026-v1", "CALENDAR_VERIFIED")] * 2)
+        self.assertEqual(batches, [(None, "PENDING_CALENDAR")] * 2)
 
 
     def test_legacy_calendar_schema_migrates_and_preserves_existing_sse_rows(self) -> None:
@@ -191,7 +191,7 @@ class IndexCalendarTests(unittest.TestCase):
         ).fetchone()[0], 1)
         legacy.close()
 
-    def test_superseding_hkex_calendar_rechecks_prior_non_data_day(self) -> None:
+    def test_superseding_hkex_calendar_does_not_change_quote_quality(self) -> None:
         record = IndexQuoteRecord(
             "HSTECH", "2026-12-14", 5000.0, 5100.0, 4900.0, 5050.0, "{}"
         )
@@ -217,12 +217,12 @@ class IndexCalendarTests(unittest.TestCase):
             """SELECT quality_status,quality_reason FROM index_quote_ingestion_records
                WHERE batch_id=?""", (batch_id,)
         ).fetchone()
-        self.assertEqual(reset, ("PENDING_CALENDAR", "CALENDAR_VERSION_SUPERSEDED"))
+        self.assertEqual(reset, ("VALID", None))
         main_reset = self.conn.execute(
             """SELECT quality_status FROM daily_index_quotes
                WHERE index_code='HSTECH' AND trade_date='2026-12-14'"""
         ).fetchone()
-        self.assertEqual(main_reset, ("PENDING_CALENDAR",))
+        self.assertEqual(main_reset, ("VALID",))
 
         second = validate_and_update_quote_audit(self.conn, "HSTECH", "2026-12-14")
         self.assertEqual(second.status, "VALID")
