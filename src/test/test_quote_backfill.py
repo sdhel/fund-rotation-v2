@@ -84,7 +84,9 @@ class QuoteBackfillTests(unittest.TestCase):
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
     def test_record_match_rejects_non_object_json_payload(self) -> None:
-        self.assertFalse(_record_matches_master("[]", "sha256:unused", (
+        row_json = "[]"
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.assertFalse(_record_matches_master(row_json, ref, (
             "510720", "2026-01-01", 10.0, 10.0, 10.0, 10.0, 100.0, 1000.0,
         )))
 
