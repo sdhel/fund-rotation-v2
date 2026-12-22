@@ -40,6 +40,18 @@ class ETFQuoteParserTests(unittest.TestCase):
         self.assertEqual(parsed.rejections, [])
         self.assertIsNone(parsed.records[0][5])
 
+    def test_duplicate_date_keeps_first_row_and_rejects_duplicate(self) -> None:
+        frame = pd.DataFrame([
+            {"日期": "2026-12-18", "开盘": 1.01, "最高": 1.03, "最低": 1.00,
+             "收盘": 1.02, "成交量": 1000, "成交额": 1020},
+            {"日期": "2026-12-18", "开盘": 1.01, "最高": 1.04, "最低": 1.00,
+             "收盘": 1.03, "成交量": 1200, "成交额": 1236},
+        ])
+        parsed = parse_tencent_frame("510720", frame, "20261218", "20261218")
+        self.assertEqual(len(parsed.records), 1)
+        self.assertEqual(len(parsed.rejections), 1)
+        self.assertEqual(parsed.rejections[0].rejection_reason, "DUPLICATE_TRADE_DATE")
+
     def test_missing_entire_ohlcv_column_does_not_drop_dated_row(self) -> None:
         frame = pd.DataFrame([{
             "日期": "2026-12-18",
