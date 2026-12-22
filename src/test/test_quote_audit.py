@@ -145,6 +145,26 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "NON_NUMERIC_OPEN"))
 
+    def test_nonnumeric_repeat_is_audited_invalid_without_crashing(self) -> None:
+        original = QuoteIngestionRecord(
+            "510720", "2026-12-20", 1.001, 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        save_quote_ingestion_batch(self.conn, [original], "20261220", "20261220")
+        changed = QuoteIngestionRecord(
+            "510720", "2026-12-20", 1.001, 1.003, 1.000, "bad", 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [changed], "20261220", "20261220"
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT close FROM daily_quotes WHERE code='510720' AND trade_date='2026-12-20'"
+        ).fetchone(), (1.002,))
+        self.assertEqual(self.conn.execute(
+            "SELECT indicator_quality_status,indicator_quality_reason FROM quote_ingestion_records WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone(), ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
+
     def test_missing_ohlc_is_persisted_as_invalid_observation(self) -> None:
         record = QuoteIngestionRecord(
             "510720", "2026-12-16", 1.001, None, 1.000, 1.002, 1000.0, 1002.0
