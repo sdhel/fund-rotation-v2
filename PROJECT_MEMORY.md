@@ -39,10 +39,7 @@
 
 `src/`按DT编号组织，`src/test/`存放测试及独立诊断脚本。当前main分支（2026-12-22合并提交`38d915a`）共扫描到90个Python文件：45个非测试源码文件、45个`src/test/`文件。每个Python文件必须有唯一对应的说明，包含包初始化文件和测试脚本。
 
-程序说明按源码相对路径镜像组织，例如：
-- `src/DT0/dt0_1_db.py` ↔ `src/程序设计说明/DT0/dt0_1_db.py.md`
-- `src/DT3/DT3_1_indicators/adjustment_provenance.py` ↔ `src/程序设计说明/DT3/DT3_1_indicators/adjustment_provenance.py.md`
-- `src/test/test_quote_audit.py` ↔ `src/程序设计说明/test/test_quote_audit.py.md`
+程序说明按DT0、DT1、DT2、DT3、主入口和test分组维护；每个Python文件在对应分组文档中有独立小节，标题使用精确源码路径。先查`src/程序设计说明/README.md`定位唯一对应说明。
 
 修改顺序必须是：读取对应说明 → 读取关联主设计/配置/Schema/测试 → 先修订主设计（如业务规则变化）→ 修订程序设计说明 → 修改Python代码 → 更新测试 → 执行并记录验证。禁止先改代码再补文档，禁止未读取当前说明就直接改程序。
 
