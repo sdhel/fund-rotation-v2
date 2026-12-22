@@ -4,7 +4,9 @@ from __future__ import annotations
 import unittest
 import pandas as pd
 
-from src.DT3.calculate_indicators import calculate_one, main as legacy_indicator_main
+from src.DT3.calculate_indicators import (
+    calculate_one, main as legacy_indicator_main, save_indicators,
+)
 from src.DT3.intraday_indicator_adapter import _valid_etf_row, calculate_simulated_one
 
 
@@ -63,6 +65,10 @@ class IntradayIndicatorContinuityTests(unittest.TestCase):
         row = self.history.iloc[-1].copy()
         row["source_ok"] = True
         self.assertTrue(_valid_etf_row(row))
+
+    def test_legacy_formal_indicator_persistence_is_disabled(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "legacy save_indicators is disabled"):
+            save_indicators([])
 
     def test_legacy_formal_indicator_cli_is_disabled(self) -> None:
         with self.assertRaisesRegex(NotImplementedError, "legacy calculate_indicators.py CLI is disabled"):
