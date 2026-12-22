@@ -101,6 +101,25 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
 
+    def test_missing_ohlc_is_persisted_as_invalid_observation(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-16", 1.001, None, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261216", "20261216"
+        )
+        self.assertEqual(count, 1)
+        master = self.conn.execute(
+            "SELECT high FROM daily_quotes WHERE code='510720' AND trade_date='2026-12-16'"
+        ).fetchone()
+        self.assertEqual(master, (None,))
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "MISSING_HIGH"))
+
     def test_zero_volume_is_retained_as_invalid_with_reason(self) -> None:
         record = QuoteIngestionRecord(
             "510720", "2026-12-15", 1.001, 1.003, 1.000, 1.002, 0.0, 0.0
