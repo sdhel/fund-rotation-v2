@@ -289,6 +289,116 @@ def save_verified_adjustment_event(
     return factor
 
 
+
+def verify_adjustment_calculation(
+    conn: sqlite3.Connection, *, verified_event_id: str,
+) -> bool:
+    """Independently re-verify a persisted event, source payload, factor and hash.
+
+    Returns False for missing rows, malformed/tampered source data, unsupported
+    formula versions, mismatched normalized fields, or any calculation mismatch.
+    This is an audit check, not a replacement for verifying the quote reference.
+    """
+    if not isinstance(verified_event_id, str) or not verified_event_id.strip():
+        return False
+    row = conn.execute(
+        """SELECT e.code,e.event_type,e.event_id,e.event_date,e.announcement_date,
+                  e.normalized_value,e.share_basis,e.calculation_inputs_json,
+                  e.calculation_method,e.adjustment_factor,e.calculation_sha256,
+                  s.code,s.event_type,s.event_id,s.source_sha256,s.raw_payload
+           FROM indicator_adjustment_verified_events e
+           JOIN indicator_adjustment_event_sources s
+             ON s.source_snapshot_id=e.source_snapshot_id
+           WHERE e.verified_event_id=?""",
+        (verified_event_id,),
+    ).fetchone()
+    if row is None:
+        return False
+    try:
+        (
+            code,event_type,event_id,event_date,announcement_date,normalized_value,
+            share_basis,inputs_json,method,stored_factor,stored_hash,
+            source_code,source_type,source_event_id,source_hash,raw_payload,
+        ) = row
+        if (code,event_type,event_id) != (source_code,source_type,source_event_id):
+            return False
+        if not isinstance(raw_payload,str) or source_hash != _sha256(raw_payload):
+            return False
+        raw_source=json.loads(raw_payload)
+        inputs=json.loads(inputs_json)
+        if not isinstance(raw_source,dict) or not isinstance(inputs,dict):
+            return False
+        required_fields=("raw_value_field","event_date_field","announcement_date_field")
+        if any(not isinstance(inputs.get(k),str) or not inputs[k].strip() for k in required_fields):
+            return False
+        raw_value=raw_source.get(inputs["raw_value_field"])
+        if isinstance(raw_value,bool) or not isinstance(raw_value,(int,float)):
+            return False
+        raw=float(raw_value)
+        if not math.isfinite(raw) or raw <= 0 or float(normalized_value) != raw:
+            return False
+        if raw_source.get(inputs["event_date_field"]) != event_date:
+            return False
+        if raw_source.get(inputs["announcement_date_field"]) != announcement_date:
+            return False
+        _valid_date(event_date,"event_date")
+        _valid_date(announcement_date,"announcement_date")
+        if event_type == "CASH_DIVIDEND":
+            if method != "CASH_DIVIDEND_PREVIOUS_CLOSE_V1":
+                return False
+            basis_field=inputs.get("share_basis_field")
+            if not isinstance(basis_field,str) or not basis_field.strip():
+                return False
+            if raw_source.get(basis_field) != share_basis or inputs.get("share_basis") != share_basis:
+                return False
+            close_value=inputs.get("previous_close")
+            if isinstance(close_value,bool) or not isinstance(close_value,(int,float)):
+                return False
+            close=float(close_value)
+            if not math.isfinite(close) or close <= raw:
+                return False
+            if inputs.get("cash_per_unit") != raw:
+                return False
+            ref=inputs.get("previous_close_ref")
+            if not isinstance(ref,str) or not ref.strip():
+                return False
+            expected_inputs={
+                "previous_close":close,"cash_per_unit":raw,
+                "share_basis":share_basis,"source_sha256":source_hash,
+                "previous_close_ref":ref,
+                "raw_value_field":inputs["raw_value_field"],
+                "event_date_field":inputs["event_date_field"],
+                "announcement_date_field":inputs["announcement_date_field"],
+                "share_basis_field":basis_field,
+            }
+            expected_factor=(close-raw)/close
+        elif event_type == "SHARE_CHANGE":
+            if method != "SHARE_CHANGE_INVERSE_K_V1" or share_basis is not None:
+                return False
+            if any(k in inputs for k in ("previous_close","previous_close_ref","share_basis","share_basis_field","cash_per_unit")):
+                return False
+            if inputs.get("k_post_units_over_pre_units") != raw:
+                return False
+            expected_inputs={
+                "k_post_units_over_pre_units":raw,
+                "source_sha256":source_hash,
+                "raw_value_field":inputs["raw_value_field"],
+                "event_date_field":inputs["event_date_field"],
+                "announcement_date_field":inputs["announcement_date_field"],
+            }
+            expected_factor=1.0/raw
+        else:
+            return False
+        if not math.isfinite(expected_factor) or expected_factor <= 0:
+            return False
+        canonical=json.dumps(expected_inputs,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
+        if inputs_json != canonical or float(stored_factor) != expected_factor:
+            return False
+        expected_hash=_sha256(canonical+"|"+method+"|"+repr(expected_factor))
+        return stored_hash == expected_hash
+    except (TypeError,ValueError,OverflowError,KeyError,json.JSONDecodeError):
+        return False
+
 def find_adjustment_event_conflicts(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
 ) -> list[str]:
