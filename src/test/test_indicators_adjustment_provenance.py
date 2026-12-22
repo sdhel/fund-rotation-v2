@@ -104,13 +104,14 @@ class AdjustmentProvenanceTests(unittest.TestCase):
 
 
 
-    def save_previous_close_quote(self) -> str:
+    def save_previous_close_quote(self, trade_date: str = "2026-05-29") -> str:
         self.conn.commit()
         record = QuoteIngestionRecord(
-            "510720", "2026-05-29", 1.0, 1.01, 0.99, 1.0, 1000.0, 1000.0
+            "510720", trade_date, 1.0, 1.01, 0.99, 1.0, 1000.0, 1000.0
         )
+        compact_date = trade_date.replace("-", "")
         batch_id, _ = save_quote_ingestion_batch(
-            self.conn, [record], "20260529", "20260529"
+            self.conn, [record], compact_date, compact_date
         )
         return str(self.conn.execute(
             "SELECT source_record_ref FROM quote_ingestion_records WHERE batch_id=?",
@@ -222,13 +223,20 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             self.conn, code="510720", event_date="2026-06-01",
             previous_close=1.0, previous_close_ref=ref,
         ))
+        # A repeated pull of the same bar has the same content fingerprint;
+        # it is not a newer trading session and must not be used to simulate staleness.
+        latest_ref = self.save_previous_close_quote("2026-05-30")
         self.assertFalse(verify_previous_close_reference(
             self.conn, code="510720", event_date="2026-06-01",
-            previous_close=1.0, previous_close_ref=self.save_previous_close_quote(),
+            previous_close=1.0, previous_close_ref=ref,
+        ))
+        self.assertTrue(verify_previous_close_reference(
+            self.conn, code="510720", event_date="2026-06-01",
+            previous_close=1.0, previous_close_ref=latest_ref,
         ))
         self.assertFalse(verify_previous_close_reference(
             self.conn, code="510720", event_date="2026-06-01",
-            previous_close=1.01, previous_close_ref=ref,
+            previous_close=1.01, previous_close_ref=latest_ref,
         ))
 
     def test_independent_calculation_verification_accepts_valid_cash_and_share_events(self) -> None:
