@@ -335,6 +335,37 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         self.assertEqual(dividends, [])
         self.assertEqual(shares, [])
 
+    def test_verified_event_loader_excludes_future_announcements(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        payload = '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-12-23"}'
+        save_event_source_snapshot(
+            self.conn, source_snapshot_id="future-announcement-snap",
+            code="510720", event_type="SHARE_CHANGE",
+            event_id="future-announcement-event", source_id="fund-manager",
+            source_document_id="notice-future", raw_payload=payload,
+            source_sha256=self.digest(payload),
+            captured_at="2026-12-23T10:00:00+08:00",
+        )
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="future-announcement-verified",
+            code="510720", event_type="SHARE_CHANGE",
+            event_id="future-announcement-event",
+            source_snapshot_id="future-announcement-snap",
+            event_date="2026-06-01", announcement_date="2026-12-23",
+            raw_value=2.0, raw_value_field="k",
+            event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-23T10:01:00+08:00",
+        )
+        dividends, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(dividends, [])
+        self.assertEqual(shares, [])
+
     def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
