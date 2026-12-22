@@ -16,7 +16,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
-from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_one, load_quote_history
+from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, load_quote_history
+from src.DT3.intraday_indicator_adapter import calculate_simulated_one
 from src.DT0.dt0_1_db import connect
 
 SHANGHAI_TZ: ZoneInfo = ZoneInfo("Asia/Shanghai")
@@ -198,7 +199,7 @@ def calculate_intraday_indicators(
 ) -> dict[str, list[IndicatorRecord]]:
     """计算指定交易日14:45盘中模拟指标；仅返回结果，不写入正式指标表。"""
     normalized_date: str = _normalize_trade_date(trade_date)
-    histories: dict[str, pd.DataFrame] = load_quote_history()
+    histories: dict[str, pd.DataFrame] = load_quote_history(include_invalid_rows=True)
     snapshots: dict[str, IntradaySnapshot] = load_intraday_snapshots(normalized_date)
     selected_codes: list[str] = codes if codes is not None else sorted(histories)
     if not selected_codes:
@@ -219,7 +220,7 @@ def calculate_intraday_indicators(
             simulated_quotes: pd.DataFrame = build_simulated_quotes(
                 code, history, snapshot, normalized_date
             )
-            all_records: list[IndicatorRecord] = calculate_one(code, simulated_quotes)
+            all_records: list[IndicatorRecord] = calculate_simulated_one(code, simulated_quotes, normalized_date)
             latest_records: list[IndicatorRecord] = [
                 record for record in all_records if record[1] == normalized_date
             ]
