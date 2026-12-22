@@ -69,6 +69,8 @@ def _json_value(value: object) -> object:
 
 
 def _to_price(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
     if value is None or bool(pd.isna(value)):
         return None
     try:
@@ -83,8 +85,8 @@ def parse_tencent_index_frame(
 ) -> tuple[list[IndexQuoteRecord], list[IndexQuoteRejection]]:
     required = ("date", "open", "high", "low", "close")
     missing = [name for name in required if name not in frame.columns]
-    if missing and not frame.empty:
-        raise ValueError(f"腾讯指数行情缺少字段：{missing}")
+    if "date" not in frame.columns and not frame.empty:
+        raise ValueError("腾讯指数行情缺少日期字段：date")
     start = pd.to_datetime(start_date, format="%Y%m%d")
     end = pd.to_datetime(end_date, format="%Y%m%d")
     records: list[IndexQuoteRecord] = []
