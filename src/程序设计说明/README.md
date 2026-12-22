@@ -10,7 +10,7 @@
 
 示例：
 - `src/DT0/dt0_1_db.py` → `src/程序设计说明/逐文件/DT0/dt0_1_db.py.md`
-- `src/DT3/DT3_1_indicators/adjustment_provenance.py` → `src/程序设计说明/逐文件/DT3/DT3_1_indicators/adjustment_provenance.py.md`
+- `src/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py` → `src/程序设计说明/逐文件/DT3/DT3_1_indicators/dt3_1_6_adjustment_provenance.py.md`（统一编号后的路径）
 - `src/test/test_quote_audit.py` → `src/程序设计说明/逐文件/test/test_quote_audit.py.md`
 - `src/main.py` → `src/程序设计说明/逐文件/main.py.md`
 
@@ -53,3 +53,10 @@
 5. 修改后更新说明、测试和数量核对，并记录实际验证结果。
 
 本次逐文件说明基于当前源码扫描形成；每次实际修改仍必须重新读取当前源码确认，不能把说明当成替代源码审查的依据。
+
+
+## DT3_1指标子模块统一编号
+
+普通业务Python模块采用 `dt3_1_N_职责.py` 格式；完整固定映射以 `doc/细分3_计算指标/细分3.3 ETF公司行为事件数据与复权审计设计说明.md` 第10.10节为准。重命名完成后，逐文件说明路径与源码路径同步变化。
+
+`__init__.py` 是Python包固定入口，保留该名称；`src/test/test_*.py` 保留测试发现约定，测试内部引用仍必须同步更新。重命名阶段不得夹带业务逻辑变更。
