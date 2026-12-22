@@ -65,16 +65,23 @@ def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.Da
     finally:
         conn.close()
 
+    # Intraday simulations must also respect the same provenance gate as formal
+    # indicators. A numerically valid master row can still be conflicted by an
+    # inconsistent or invalid audit copy.
+    from src.DT3.DT3_1_indicators.verified_runner import _verified_source_ref
+
     grouped: dict[str, list[tuple[object, ...]]] = {}
     for row in rows:
         code = str(row[0])
-        grouped.setdefault(code, []).append(tuple(row[1:]))
+        trade_date = str(row[1])
+        source_ok = _verified_source_ref(conn, code, trade_date, tuple(row)) is not None
+        grouped.setdefault(code, []).append((*tuple(row[1:]), source_ok))
 
     result: dict[str, pd.DataFrame] = {}
     for code, items in grouped.items():
         frame: pd.DataFrame = pd.DataFrame(
             items,
-            columns=("trade_date", "open", "high", "low", "close", "volume", "amount"),
+            columns=("trade_date", "open", "high", "low", "close", "volume", "amount", "source_ok"),
         )
         for column in ("open", "high", "low", "close", "volume", "amount"):
             frame[column] = pd.to_numeric(frame[column], errors="coerce")
@@ -231,35 +238,11 @@ def save_indicators(
 
 
 def main() -> None:
-    """命令行入口：计算全部ETF历史指标并写入SQLite。"""
-    print("=" * 65)
-    print("基金轮动 V2.0 - 技术指标计算")
-    print("指标：MA5/20/60、MACD、KDJ、RSI14、收益率、波动率、回撤、量能")
-    print("=" * 65)
-
-    histories: dict[str, pd.DataFrame] = load_quote_history()
-    if not histories:
-        raise RuntimeError("daily_quotes没有可用行情，请先导入历史行情")
-
-    total_records: int = 0
-    successful: int = 0
-    for code, quotes in histories.items():
-        records: list[IndicatorRecord] = calculate_one(code, quotes)
-        if not records:
-            print(f"[跳过] {code}：没有可计算的行情数据")
-            continue
-        saved: int = save_indicators(records, replace_kdj_for_codes=(code,))
-        total_records += saved
-        successful += 1
-        print(
-            f"[成功] {code} | 行情 {len(quotes)} 日 | "
-            f"指标记录 {saved} 条 | 最新日期 {quotes.iloc[-1]['trade_date']}"
-        )
-
-    print("-" * 65)
-    print(f"处理ETF：{successful}/{len(histories)}只")
-    print(f"写入/更新指标：{total_records}条")
-    print("[完成] 技术指标计算结束。")
+    """旧版未复权指标CLI已停用，防止绕过正式来源审计和指标闸门。"""
+    raise NotImplementedError(
+        "legacy calculate_indicators.py CLI is disabled; use the verified "
+        "V3.2 database entry after adjustment and provenance checks are complete"
+    )
 
 
 if __name__ == "__main__":
