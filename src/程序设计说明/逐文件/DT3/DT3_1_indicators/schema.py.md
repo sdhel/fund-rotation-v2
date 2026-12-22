@@ -41,3 +41,16 @@
 4. 新写入的原始凭证必须在事务中保证BLOB、SHA、长度和元数据一致。
 5. Schema初始化必须幂等。记录迁移前后表、列、索引、触发器数量；重复初始化新增对象数必须为0。
 6. 本设计尚未实现前，不能把现有TEXT字段描述为字节级原始凭证，也不能声称现有coverage evidence已达到完整性证明要求。
+
+
+## 2026-12-22 第二阶段Schema设计（待实现）
+
+依据细分3.3第10.9节，下一阶段 `initialize_v32_schema()` 所调用的adjustment provenance初始化需增量增加：
+
+1. 来源快照表增加可空列：`raw_payload_bytes BLOB`、`raw_payload_encoding`、`content_type`、`byte_length`、`hash_basis`、`credential_level`。旧行新增列必须保持NULL。
+2. 新增追加式 `indicator_adjustment_coverage_contracts`，保存查询区间、接口版本/标识、脱敏参数及哈希、来源能力依据、分页策略/终止状态、响应页数、返回/解析/有效/无效/重复/唯一数量及initial_share_basis证据引用。
+3. 新增追加式 `indicator_adjustment_coverage_responses`，逐页保存cursor链、terminal标志、原始响应BLOB、SHA、长度、内容类型、编码和返回记录数。
+4. 新表必须具备外键、唯一约束、必要索引及UPDATE/DELETE拒绝触发器；初始化幂等。
+5. 不删除/重建旧表，不回填旧BLOB，不修改既有记录。初始化测试应分别统计表、列、索引、触发器，第二次初始化新增对象数为0。
+
+本说明是设计目标，不代表Schema已经存在；修改schema.py前必须先读取provenance实现和所有相关测试。
