@@ -398,14 +398,14 @@ def save_index_quote_batch(
                 (batch_id,index_code,record.trade_date,fingerprint,row_json,status,reason,fetched_at),
             )
             conn.execute(
-                    """INSERT INTO daily_index_quotes
-                    (index_code,trade_date,open,high,low,close,source_batch_id,
-                     source_record_ref,quality_status,quality_reason,created_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(index_code,trade_date) DO NOTHING""",
-                    (index_code,record.trade_date,record.open,record.high,record.low,
-                     record.close,batch_id,fingerprint,status,reason,fetched_at),
-                )
+                """INSERT INTO daily_index_quotes
+                (index_code,trade_date,open,high,low,close,source_batch_id,
+                 source_record_ref,quality_status,quality_reason,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(index_code,trade_date) DO NOTHING""",
+                (index_code,record.trade_date,record.open,record.high,record.low,
+                 record.close,batch_id,fingerprint,status,reason,fetched_at),
+            )
             saved_count += 1
         if rejections:
             conn.executemany(
