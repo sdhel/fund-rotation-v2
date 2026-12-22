@@ -152,7 +152,13 @@ def calculate_etf_technical_batch_from_db(
 
     if run.as_of_date != bars[-1].session.isoformat():
         raise ValueError("run as_of_date must equal the latest loaded daily quote date")
-    return _calculate_etf_technical_batch_unchecked(TechnicalInput(
-        run=run, bars=bars, source_refs=refs,
-        input_price_basis=input_price_basis, config=config,
-    ))
+
+    # This database adapter currently loads raw daily_quotes. It does not yet
+    # load and apply the complete, independently verified cash-dividend and
+    # share-change event history. A caller-supplied basis label is not proof
+    # that the prices were adjusted, so do not emit adjusted-basis indicators.
+    raise NotImplementedError(
+        "ETF V3.2 adjustment pipeline is not wired into the database runner; "
+        "verified cash-dividend and share-change adjustments are required "
+        "before formal ETF indicators can be calculated"
+    )
