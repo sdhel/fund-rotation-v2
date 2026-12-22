@@ -90,3 +90,31 @@
 - 全量测试：185 tests，0.472s，OK。
 - 新增/调整的来源冲突和正式来源过滤测试均通过。
 - 本轮未修改数据库、未采集行情；本结果仅验证代码与内存/测试数据库测试，不代表生产数据审计已完成。
+
+
+## 2026-12-22 第二阶段实施设计：BLOB来源凭证与coverage合同
+
+本节对应主设计细分3.3第10.9节。当前实现仍为TEXT快照和简化evidence JSON；本节仅定义下一阶段目标。
+
+### 来源快照接口目标
+- 新快照输入原始 `bytes`，而不是由调用方先解析/序列化得到的文本；保存BLOB、SHA-256、字节长度、encoding、content_type及credential_level。
+- SHA必须直接对原始bytes计算；严格按声明encoding解码成功后才允许建立规范事件。解码失败可以保留BLOB作为不可解析凭证，但不能写入verified event。
+- 旧TEXT-only记录新增字段保持NULL，不回填伪造字节；正式验证必须拒绝旧凭证。
+- `save_verified_adjustment_event`、`verify_adjustment_calculation` 从BLOB严格解码和解析，并复核字节哈希、长度及字段映射。
+
+### Coverage接口目标
+- 增加原子化coverage写入接口：同一事务保存coverage声明、coverage合同和全部逐页响应。
+- 合同包括请求区间、接口版本/标识、脱敏参数、来源能力依据、分页策略/终止条件及各阶段数量。
+- 每页保存cursor/next_cursor/terminal、原始响应BLOB、SHA、长度、content_type、encoding和returned_record_count。
+- COMPLETE只允许由原子化新接口写入；旧简化 `save_adjustment_coverage` 不得再接受COMPLETE。
+- 读端必须重算页SHA/长度、验证页序连续和游标链、终止标志、请求区间、页数和数量恒等式。SHARE_CHANGE仍要求有凭证引用的initial_share_basis。
+
+### 数量与事务
+- 逐页返回记录数之和必须等于合同返回数；返回=解析成功+解析失败；解析成功=规范有效+规范无效；规范有效=重复+唯一。
+- 任何合同、响应页、SHA、分页或计数校验失败，整笔写入回滚；不能留下状态为COMPLETE的半成品。
+- Schema迁移仅增量增加可空列和新表；旧记录不回填；重复初始化新增对象数为0。
+- 测试需核对旧记录原值/行数不变、写入回滚、只读校验前后行数不变。
+- canonical_event_key及跨来源差异审计不属于本阶段范围，仍待单独设计实施。
+
+### 修改前检查
+修改本文件前，必须重新读取细分3.3第10.9节、当前源码全文件、schema初始化入口、所有调用方和专项测试。设计未确认前不得改Python源码。
