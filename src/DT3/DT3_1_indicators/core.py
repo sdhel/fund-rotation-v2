@@ -192,32 +192,43 @@ def macd(
 def _validate_bars(
     bars: Sequence[OHLCBar], instrument_type: Literal["ETF", "INDEX"] = "ETF",
 ) -> list[bool]:
-    """Validate OHLC bars; only ETF inputs require turnover fields."""
+    """Validate OHLC bars; reject booleans and malformed numbers at this boundary."""
     if instrument_type not in {"ETF", "INDEX"}:
         raise ValueError("instrument_type must be ETF or INDEX")
+
+    def finite_number(value: object) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if isfinite(number) else None
+
     valid: list[bool] = []
     previous_date: date | None = None
     for bar in bars:
         if previous_date is not None and bar.session <= previous_date:
             raise ValueError("bars must be strictly ordered by session date")
         previous_date = bar.session
-        values = (bar.open, bar.high, bar.low, bar.close)
-        ok = bar.is_exchange_session and bar.source_ok and all(
-            x is not None and isfinite(float(x)) and float(x) > 0 for x in values
+        o, h, l, c = (
+            finite_number(bar.open), finite_number(bar.high),
+            finite_number(bar.low), finite_number(bar.close),
+        )
+        ok = (
+            bar.is_exchange_session and bar.source_ok
+            and all(value is not None and value > 0 for value in (o, h, l, c))
         )
         if ok:
-            o, h, l, c = (float(x) for x in values)  # type: ignore[arg-type]
+            assert o is not None and h is not None and l is not None and c is not None
             ok = h >= max(o, l, c) and l <= min(o, h, c)
         if ok and instrument_type == "ETF":
-            if bar.volume is None or bar.amount is None:
-                ok = False
-            else:
-                ok = (
-                    isfinite(float(bar.volume))
-                    and isfinite(float(bar.amount))
-                    and float(bar.volume) > 0
-                    and float(bar.amount) > 0
-                )
+            volume = finite_number(bar.volume)
+            amount = finite_number(bar.amount)
+            ok = (
+                volume is not None and amount is not None
+                and volume > 0 and amount > 0
+            )
         valid.append(bool(ok))
     return valid
 
