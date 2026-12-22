@@ -149,7 +149,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         self.assertAlmostEqual(stored[1], 0.99)
 
     def test_share_change_factor_uses_core_k_convention(self) -> None:
-        self.save_snapshot("share-snap", "SHARE_CHANGE", "share-1", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("share-snap", "SHARE_CHANGE", "share-1", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         factor = save_verified_adjustment_event(
             self.conn, verified_event_id="verified-share-1", code="510720",
             event_type="SHARE_CHANGE", event_id="share-1",
@@ -157,12 +157,14 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             announcement_date="2026-05-20", raw_value=2.0,
             raw_value_field="k", event_date_field="effective_date",
             announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-22T10:01:00+08:00",
         )
         self.assertEqual(factor, 0.5)
 
     def test_verified_event_rejects_unlinked_or_mismatched_source(self) -> None:
-        self.save_snapshot("wrong-snap", "SHARE_CHANGE", "different-event", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("wrong-snap", "SHARE_CHANGE", "different-event", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         with self.assertRaisesRegex(ValueError, "matching source snapshot"):
             save_verified_adjustment_event(
                 self.conn, verified_event_id="verified-1", code="510720",
@@ -171,7 +173,9 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 announcement_date="2026-05-20", raw_value=2.0,
                 raw_value_field="k", event_date_field="effective_date",
                 announcement_date_field="announcement_date",
-                created_at="2026-12-22T10:01:00+08:00",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
             )
 
     def test_verified_cash_event_requires_same_basis_and_valid_previous_close(self) -> None:
@@ -203,7 +207,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
     def test_normalized_values_and_dates_must_match_source_payload(self) -> None:
         self.save_snapshot(
             "share-mismatch", "SHARE_CHANGE", "share-mismatch",
-            '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}',
+            '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}',
         )
         with self.assertRaisesRegex(ValueError, "raw_value does not match"):
             save_verified_adjustment_event(
@@ -213,7 +217,9 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 announcement_date="2026-05-20", raw_value=3.0,
                 raw_value_field="k", event_date_field="effective_date",
                 announcement_date_field="announcement_date",
-                created_at="2026-12-22T10:01:00+08:00",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
             )
 
 
@@ -253,7 +259,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             announcement_date_field="announcement_date",
             created_at="2026-12-22T10:01:00+08:00",
         )
-        self.save_snapshot("verify-share-snap", "SHARE_CHANGE", "verify-share", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("verify-share-snap", "SHARE_CHANGE", "verify-share", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         save_verified_adjustment_event(
             self.conn, verified_event_id="verify-share-event", code="510720",
             event_type="SHARE_CHANGE", event_id="verify-share",
@@ -261,6 +267,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             announcement_date="2026-05-20", raw_value=2.0,
             raw_value_field="k", event_date_field="effective_date",
             announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-22T10:01:00+08:00",
         )
         self.assertTrue(verify_adjustment_calculation(self.conn, verified_event_id="verify-cash-event"))
@@ -268,7 +276,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         self.assertFalse(verify_adjustment_calculation(self.conn, verified_event_id="missing-event"))
 
     def test_independent_calculation_verification_rejects_tampered_factor(self) -> None:
-        self.save_snapshot("verify-tamper-snap", "SHARE_CHANGE", "verify-tamper", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("verify-tamper-snap", "SHARE_CHANGE", "verify-tamper", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         save_verified_adjustment_event(
             self.conn, verified_event_id="verify-tamper-event", code="510720",
             event_type="SHARE_CHANGE", event_id="verify-tamper",
@@ -276,6 +284,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             announcement_date="2026-05-20", raw_value=2.0,
             raw_value_field="k", event_date_field="effective_date",
             announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-22T10:01:00+08:00",
         )
         self.assertTrue(verify_adjustment_calculation(self.conn, verified_event_id="verify-tamper-event"))
@@ -287,8 +297,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         self.assertFalse(verify_adjustment_calculation(self.conn, verified_event_id="verify-tamper-event"))
 
     def test_duplicate_event_with_different_source_hash_is_conflict(self) -> None:
-        self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
-        self.save_snapshot("share-snap-b", "SHARE_CHANGE", "share-dup", '{"k":2.0,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("share-snap-b", "SHARE_CHANGE", "share-dup", '{"k":2.0,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         for verified_id, snapshot in (("v-a", "share-snap-a"), ("v-b", "share-snap-b")):
             save_verified_adjustment_event(
                 self.conn, verified_event_id=verified_id, code="510720",
@@ -297,7 +307,9 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 announcement_date="2026-05-20", raw_value=2.0,
                 raw_value_field="k", event_date_field="effective_date",
                 announcement_date_field="announcement_date",
-                created_at="2026-12-22T10:01:00+08:00",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
             )
         self.assertEqual(
             find_adjustment_event_conflicts(self.conn, code="510720", event_type="SHARE_CHANGE"),
@@ -338,7 +350,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
     def test_verified_event_loader_excludes_future_announcements(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
-        payload = '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-12-23"}'
+        payload = '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-12-23"}'
         save_event_source_snapshot(
             self.conn, source_snapshot_id="future-announcement-snap",
             code="510720", event_type="SHARE_CHANGE",
@@ -356,6 +368,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             raw_value=2.0, raw_value_field="k",
             event_date_field="effective_date",
             announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-23T10:01:00+08:00",
         )
         dividends, shares = load_verified_adjustment_events(
@@ -369,7 +383,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
     def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
-        payload = '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+        payload = '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
         save_event_source_snapshot(
             self.conn, source_snapshot_id="other-source-snap", code="510720",
             event_type="SHARE_CHANGE", event_id="other-source-event",
@@ -384,6 +398,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             announcement_date="2026-05-20", raw_value=2.0,
             raw_value_field="k", event_date_field="effective_date",
             announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-22T10:01:00+08:00",
         )
         with self.assertRaisesRegex(ValueError, "source does not match"):
