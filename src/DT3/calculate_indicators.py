@@ -52,7 +52,7 @@ def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.Da
     try:
         where_clause = "" if include_invalid_rows else "WHERE close IS NOT NULL AND close > 0"
         rows = cast(
-            list[tuple[str, str, float | None, float | None, float | None, float, float | None, float | None]],
+            list[tuple[str, str, float | None, float | None, float | None, float | None, float | None, float | None]],
             conn.execute(
                 f"""
                 SELECT code, trade_date, open, high, low, close, volume, amount
