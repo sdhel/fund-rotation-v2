@@ -38,7 +38,9 @@ def _verified_source_ref(
     audits = conn.execute(
         """SELECT r.source_record_ref,r.source_row_json,r.ingestion_validation,
                   r.indicator_quality_status,r.indicator_quality_reason,
-                  b.source_id,b.ingestion_status,b.requested_start,b.requested_end
+                  b.source_id,b.ingestion_status,b.requested_start,b.requested_end,
+                  b.persisted_record_count,b.raw_row_count,b.rejected_record_count,
+                  (SELECT COUNT(*) FROM quote_ingestion_records x WHERE x.batch_id=b.batch_id)
            FROM quote_ingestion_records r
            JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.code=? AND r.trade_date=?
@@ -52,13 +54,23 @@ def _verified_source_ref(
     normalized_rows: set[str] = set()
     for (
         ref, row_json, ingestion, quality, reason, source_id,
-        batch_status, requested_start, requested_end,
+        batch_status, requested_start, requested_end, persisted_count,
+        raw_count, rejected_count, actual_audit_count,
     ) in audits:
         if ingestion != "PASS" or quality != "VALID" or reason is not None:
             return None
         if source_id != SOURCE_ID:
             return None
         if batch_status not in {"SUCCESS", "PARTIAL"}:
+            return None
+        if (
+            type(persisted_count) is not int
+            or type(raw_count) is not int
+            or type(rejected_count) is not int
+            or type(actual_audit_count) is not int
+            or persisted_count != actual_audit_count
+            or raw_count < persisted_count + rejected_count
+        ):
             return None
         compact_date = trade_date.replace("-", "")
         if not (
