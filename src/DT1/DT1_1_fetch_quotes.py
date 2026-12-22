@@ -131,6 +131,7 @@ def parse_tencent_frame(
     end = pd.to_datetime(end_date, format="%Y%m%d")
     records: list[QuoteRecord] = []
     rejections: list[QuoteIngestionRejection] = []
+    seen_trade_dates: set[str] = set()
 
     for row_index, (_, row) in enumerate(df.iterrows()):
         row_json = _source_row_json(code, row)
@@ -152,6 +153,13 @@ def parse_tencent_frame(
                 row_index, row_json, "OUTSIDE_REQUESTED_DATE_RANGE"
             ))
             continue
+        normalized_date = trade_date.strftime("%Y-%m-%d")
+        if normalized_date in seen_trade_dates:
+            rejections.append(QuoteIngestionRejection(
+                row_index, row_json, "DUPLICATE_TRADE_DATE"
+            ))
+            continue
+        seen_trade_dates.add(normalized_date)
 
         # A dated source row is an observed quote even when one or more
         # market fields are missing or malformed. Keep it for INVALID auditing.
@@ -163,7 +171,7 @@ def parse_tencent_frame(
         amount = to_float(row.get("成交额"))
         records.append((
             code,
-            trade_date.strftime("%Y-%m-%d"),
+            normalized_date,
             cast(float, open_price),
             cast(float, high_price),
             cast(float, low_price),
