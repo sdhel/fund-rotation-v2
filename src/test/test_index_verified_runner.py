@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import unittest
@@ -98,6 +99,26 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
             self.conn, index_code="000300", source_symbol="sh000300",
             requested_start="20261214", requested_end="20261214",
             records=duplicate, raw_row_count=1,
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+
+    def test_non_object_audit_payload_blocks_calculation(self) -> None:
+        self._save_quotes()
+        row_json = "[]"
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            """UPDATE index_quote_ingestion_records
+               SET source_row_json=?, source_record_ref=?
+               WHERE index_code='000300' AND trade_date='2026-12-14'""",
+            (row_json, ref),
+        )
+        self.conn.execute(
+            """UPDATE daily_index_quotes SET source_record_ref=?
+               WHERE index_code='000300' AND trade_date='2026-12-14'""",
+            (ref,),
         )
         with self.assertRaisesRegex(ValueError, "source and quality verification"):
             calculate_and_save_index_technical_batch_from_db(
