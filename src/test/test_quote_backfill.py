@@ -22,11 +22,6 @@ class QuoteBackfillTests(unittest.TestCase):
     def setUp(self) -> None:
         self.conn = sqlite3.connect(":memory:")
         self.conn.executescript("""
-            CREATE TABLE exchange_calendar_versions (
-                version_id TEXT, version_name TEXT, exchange TEXT, status TEXT,
-                valid_from TEXT, valid_to TEXT
-            );
-            CREATE TABLE exchange_calendar_days (version_id TEXT, calendar_date TEXT, is_trading_day INTEGER);
             CREATE TABLE quote_ingestion_batches (
                 batch_id TEXT, source_id TEXT, requested_start TEXT, requested_end TEXT,
                 ingestion_status TEXT, raw_row_count INTEGER, persisted_record_count INTEGER,
@@ -43,12 +38,6 @@ class QuoteBackfillTests(unittest.TestCase):
                 close REAL, volume REAL, amount REAL, PRIMARY KEY(code,trade_date)
             );
         """)
-        self.conn.execute(
-            "INSERT INTO exchange_calendar_versions VALUES ('v1','CN-A-SHARE-2026-v1','SSE','VERIFIED','2026-01-01','2026-01-05')"
-        )
-        self.conn.executemany("INSERT INTO exchange_calendar_days VALUES ('v1',?,?)", [
-            ("2026-01-01",1),("2026-01-02",1),("2026-01-03",0),("2026-01-04",0),("2026-01-05",1),
-        ])
 
     def tearDown(self) -> None:
         self.conn.close()
@@ -94,9 +83,8 @@ class QuoteBackfillTests(unittest.TestCase):
         self.conn.execute("UPDATE daily_quotes SET close=99 WHERE trade_date='2026-01-05'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
-    def test_resume_does_not_require_calendar_tables_or_verified_version(self) -> None:
+    def test_resume_does_not_require_calendar_tables(self) -> None:
         self._insert_complete_batch()
-        self.conn.execute("UPDATE exchange_calendar_versions SET status='PENDING_REVIEW'")
         self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
 
