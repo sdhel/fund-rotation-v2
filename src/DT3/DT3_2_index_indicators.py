@@ -9,11 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import date, timedelta
+from datetime import date
 from typing import Sequence
 
 from src.DT1.DT1_0.index_quote_audit import SOURCE_ID
-from src.DT2.DT2_2_trading_calendar.calendar import validate_quote_calendar
 from src.DT3.DT3_1_indicators.core import OHLCBar
 from src.DT3.DT3_1_indicators.repository import (
     IndicatorRun,
@@ -47,14 +46,12 @@ def _verified_index_source_ref(
     trade_date: str,
     quote_row: Sequence[object],
     expected_source_symbol: str,
-    calendar_version: str,
 ) -> str | None:
     """Verify every audit copy, its batch, its hash, and the master quote row."""
     audits = conn.execute(
         """SELECT r.batch_id,r.source_record_ref,r.source_row_json,
                   r.ingestion_validation,r.quality_status,r.quality_reason,
-                  b.source_id,b.source_symbol,b.ingestion_status,b.quality_status,
-                  b.calendar_version
+                  b.source_id,b.source_symbol,b.ingestion_status
            FROM index_quote_ingestion_records r
            JOIN index_quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.index_code=? AND r.trade_date=?
@@ -72,16 +69,11 @@ def _verified_index_source_ref(
 
     for (
         batch_id, source_ref, row_json, ingestion_validation, row_status,
-        row_reason, source_id, source_symbol, ingestion_status, batch_quality,
-        batch_calendar_version,
+        row_reason, source_id, source_symbol, ingestion_status,
     ) in audits:
         if ingestion_validation != "PASS" or row_status != "VALID" or row_reason is not None:
             return None
         if ingestion_status not in _ALLOWED_BATCH_STATUSES:
-            return None
-        if batch_quality != "CALENDAR_VERIFIED":
-            return None
-        if batch_calendar_version != calendar_version:
             return None
         if source_id != SOURCE_ID or source_symbol != expected_source_symbol:
             return None
@@ -122,7 +114,6 @@ def _load_verified_index_bars(
     index_code: str,
     as_of_date: str,
     source_symbol: str,
-    calendar_code: str,
 ) -> tuple[list[OHLCBar], dict[date, str]]:
     rows = conn.execute(
         """SELECT index_code,trade_date,open,high,low,close,source_batch_id,
@@ -137,52 +128,24 @@ def _load_verified_index_bars(
     if str(rows[-1][1]) != as_of_date:
         raise ValueError("run as_of_date must equal the latest loaded daily index quote date")
 
-    quote_by_date = {str(row[1]): row for row in rows}
-    first_date = date.fromisoformat(str(rows[0][1]))
-    last_date = date.fromisoformat(str(rows[-1][1]))
     bars: list[OHLCBar] = []
     source_refs: dict[date, str] = {}
-    cursor = first_date
 
-    while cursor <= last_date:
-        trade_date = cursor.isoformat()
-        calendar = validate_quote_calendar(conn, index_code, trade_date)
-        calendar_matches = calendar.exchange == calendar_code
-        calendar_valid = calendar.status == "VALID" and calendar_matches
-        calendar_pending = calendar.status == "PENDING_CALENDAR" or not calendar_matches
-        quote = quote_by_date.get(trade_date)
-
-        if quote is None:
-            if calendar_valid:
-                # A verified exchange session with no stored quote is an
-                # explicit invalid gap, not a date to silently skip.
-                bars.append(OHLCBar(
-                    cursor, None, None, None, None,
-                    source_ok=False, is_exchange_session=True,
-                ))
-            elif calendar_pending:
-                # Unknown calendar coverage is also a gap and blocks returns
-                # across this date. Known non-trading days are simply omitted.
-                bars.append(OHLCBar(
-                    cursor, None, None, None, None,
-                    source_ok=False, is_exchange_session=False,
-                ))
-            cursor += timedelta(days=1)
-            continue
-
+    # No synthetic gaps are created: only dates with stored index quotes are bars.
+    for quote in rows:
+        trade_date = str(quote[1])
+        session = date.fromisoformat(trade_date)
         source_ref = None
-        if quote[8] == "VALID" and quote[9] is None and calendar_valid:
+        if quote[8] == "VALID" and quote[9] is None:
             source_ref = _verified_index_source_ref(
                 conn,
                 index_code=index_code,
                 trade_date=trade_date,
                 quote_row=quote,
                 expected_source_symbol=source_symbol,
-                calendar_version=str(calendar.version_name),
             )
-        session_valid = calendar_valid
         bars.append(OHLCBar(
-            session=cursor,
+            session=session,
             open=quote[2],
             high=quote[3],
             low=quote[4],
@@ -190,17 +153,16 @@ def _load_verified_index_bars(
             volume=None,
             amount=None,
             source_ok=source_ref is not None,
-            is_exchange_session=session_valid,
+            is_exchange_session=True,
         ))
         if source_ref is not None:
-            source_refs[cursor] = source_ref
-        cursor += timedelta(days=1)
+            source_refs[session] = source_ref
 
     final_bar = bars[-1]
     if final_bar.session.isoformat() != as_of_date:
-        raise ValueError("latest quote date is not represented in the verified session series")
-    if not final_bar.source_ok or not final_bar.is_exchange_session:
-        raise ValueError("as_of_date index quote has not passed source and calendar verification")
+        raise ValueError("latest quote date is not represented in the quote series")
+    if not final_bar.source_ok:
+        raise ValueError("as_of_date index quote has not passed source and quality verification")
     return bars, source_refs
 
 
@@ -218,26 +180,23 @@ def calculate_and_save_index_technical_batch_from_db(
         raise ValueError("run_id and batch_id are required")
 
     master = conn.execute(
-        """SELECT source_id,source_symbol,calendar_code,enabled
+        """SELECT source_id,source_symbol,enabled
            FROM index_master WHERE index_code=?""",
         (run.code,),
     ).fetchone()
     if master is None:
         raise ValueError(f"index is not registered in index_master: {run.code}")
-    source_id, source_symbol, calendar_code, enabled = master
+    source_id, source_symbol, enabled = master
     if int(enabled) != 1:
         raise ValueError(f"index is disabled: {run.code}")
     if source_id != SOURCE_ID or not isinstance(source_symbol, str) or not source_symbol:
         raise ValueError("index source configuration is not supported or incomplete")
-    if not isinstance(calendar_code, str) or not calendar_code:
-        raise ValueError("index calendar_code is not configured")
 
     bars, source_refs = _load_verified_index_bars(
         conn,
         index_code=run.code,
         as_of_date=run.as_of_date,
         source_symbol=source_symbol,
-        calendar_code=calendar_code,
     )
     observations = _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
         run=run,
