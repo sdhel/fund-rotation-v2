@@ -425,6 +425,43 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 share_change_source_id="fund-manager",
             )
 
+
+    def test_dividend_must_match_active_share_basis_on_ex_date(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        share_payload = '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+        self.save_snapshot("basis-share-snap", "SHARE_CHANGE", "basis-share", share_payload)
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="basis-share-event", code="510720",
+            event_type="SHARE_CHANGE", event_id="basis-share",
+            source_snapshot_id="basis-share-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        dividend_payload = '{"cash":0.01,"ex_date":"2026-07-15","announcement_date":"2026-07-01","basis":"units-v1"}'
+        self.save_snapshot("basis-cash-snap", "CASH_DIVIDEND", "basis-cash", dividend_payload)
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="basis-cash-event", code="510720",
+            event_type="CASH_DIVIDEND", event_id="basis-cash",
+            source_snapshot_id="basis-cash-snap", event_date="2026-07-15",
+            announcement_date="2026-07-01", raw_value=0.01,
+            share_basis="units-v1", share_basis_field="basis",
+            previous_close=1.0, previous_close_ref=self.save_previous_close_quote("2026-07-14"),
+            raw_value_field="cash", event_date_field="ex_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-22T10:02:00+08:00",
+        )
+        with self.assertRaisesRegex(ValueError, "cash dividend share basis does not match"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
     def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
