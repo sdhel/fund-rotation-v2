@@ -579,10 +579,10 @@ def revoke_calendar_version(
     conn: sqlite3.Connection, *, exchange: str, version_name: str,
     revoked_by: str, revocation_note: str,
 ) -> int:
-    """Revoke one calendar version and invalidate every quote decision based on it.
+    """Revoke calendar reference metadata without changing ETF or index quote quality.
 
-    Prior quote-quality decisions are copied to exchange_calendar_audit_history
-    before current audit rows are returned to PENDING_CALENDAR.
+    The return value is retained for compatibility and is always zero because
+    calendar lifecycle changes no longer invalidate quote-ingestion decisions.
     """
     if exchange not in EXCHANGE_HOSTS:
         raise ValueError("exchange must be SSE or HKEX")
