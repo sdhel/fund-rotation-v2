@@ -116,34 +116,44 @@ def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
         "open": record.open, "high": record.high,
         "low": record.low, "close": record.close,
     }
+    normalized: dict[str, float] = {}
+
+    def numeric_value(name: str, value: object) -> tuple[float | None, str | None]:
+        if value is None:
+            return None, f"MISSING_{name.upper()}"
+        if isinstance(value, bool):
+            return None, f"INVALID_TYPE_{name.upper()}"
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None, f"NON_NUMERIC_{name.upper()}"
+        if not math.isfinite(number):
+            return None, f"NON_FINITE_{name.upper()}"
+        return number, None
+
     for name, value in prices.items():
-        if value is None:
-            return "INVALID", f"MISSING_{name.upper()}"
-        if isinstance(value, bool):
-            return "INVALID", f"INVALID_TYPE_{name.upper()}"
-        if not math.isfinite(value):
-            return "INVALID", f"NON_FINITE_{name.upper()}"
-        if value <= 0:
+        number, reason = numeric_value(name, value)
+        if reason is not None:
+            return "INVALID", reason
+        assert number is not None
+        if number <= 0:
             return "INVALID", f"NON_POSITIVE_{name.upper()}"
-    assert record.open is not None and record.high is not None
-    assert record.low is not None and record.close is not None
-    if record.high < max(record.open, record.low, record.close):
+        normalized[name] = number
+    if normalized["high"] < max(normalized["open"], normalized["low"], normalized["close"]):
         return "INVALID", "INVALID_OHLC_HIGH"
-    if record.low > min(record.open, record.high, record.close):
+    if normalized["low"] > min(normalized["open"], normalized["high"], normalized["close"]):
         return "INVALID", "INVALID_OHLC_LOW"
+
     for name, value in (("volume", record.volume), ("amount", record.amount)):
-        if value is None:
-            return "INVALID", f"MISSING_{name.upper()}"
-        if isinstance(value, bool):
-            return "INVALID", f"INVALID_TYPE_{name.upper()}"
-        if not math.isfinite(value):
-            return "INVALID", f"NON_FINITE_{name.upper()}"
-        if value < 0:
+        number, reason = numeric_value(name, value)
+        if reason is not None:
+            return "INVALID", reason
+        assert number is not None
+        if number < 0:
             return "INVALID", f"NEGATIVE_{name.upper()}"
-        if value == 0:
+        if number == 0:
             return "INVALID", f"ZERO_TRADE_{name.upper()}"
     return "VALID", None
-
 
 def _canonical_row(record: QuoteIngestionRecord) -> str:
     payload = asdict(record)
