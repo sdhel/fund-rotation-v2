@@ -152,6 +152,8 @@ def calculate_etf_technical_batch_from_db(
 
     if run.as_of_date != bars[-1].session.isoformat():
         raise ValueError("run as_of_date must equal the latest loaded daily quote date")
+    if not any(bar.source_ok for bar in bars):
+        raise ValueError("no valid ETF trading sessions after source and quality verification")
 
     # This database adapter currently loads raw daily_quotes. It does not yet
     # load and apply the complete, independently verified cash-dividend and
