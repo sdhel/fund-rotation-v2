@@ -8,6 +8,8 @@ from src.DT3.calculate_indicators import IndicatorRecord, calculate_one
 
 
 def _valid_etf_row(row: pd.Series) -> bool:
+    if "source_ok" in row.index and row.get("source_ok") is not True:
+        return False
     values: dict[str, object] = {name: row.get(name) for name in
         ("open", "high", "low", "close", "volume", "amount")}
     numbers: dict[str, float] = {}
