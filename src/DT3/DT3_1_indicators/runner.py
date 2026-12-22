@@ -200,7 +200,7 @@ class IndexTechnicalInput:
 def _calculate_index_technical_batch_unchecked(
     data: IndexTechnicalInput,
 ) -> list[IndicatorObservation]:
-    """Calculate price-only INDEX factors after caller-side source/calendar checks.
+    """Calculate price-only INDEX factors after caller-side source/quality checks.
 
     An invalid observed row splits the series and resets all indicator
     histories. Missing dates create no bars and do not split the series.
