@@ -94,15 +94,18 @@ def completed_chunk_exists(conn: sqlite3.Connection, code: str, start_date: str,
                 all_consistent = False
                 break
             copies = conn.execute(
-                """SELECT source_record_ref,source_row_json,ingestion_validation,
-                          indicator_quality_status,indicator_quality_reason
-                   FROM quote_ingestion_records WHERE code=? AND trade_date=?""",
+                """SELECT r.source_record_ref,r.source_row_json,r.ingestion_validation,
+                          r.indicator_quality_status,r.indicator_quality_reason,b.source_id
+                   FROM quote_ingestion_records r
+                   JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
+                   WHERE r.code=? AND r.trade_date=?""",
                 (code, trade_date),
             ).fetchall()
             refs: set[str] = set()
             payloads: set[str] = set()
-            for ref, row_json, validation, quality, reason in copies:
-                if (validation != "PASS" or quality != "VALID" or reason is not None
+            for ref, row_json, validation, quality, reason, source_id in copies:
+                if (source_id != "akshare.stock_zh_a_hist_tx"
+                    or validation != "PASS" or quality != "VALID" or reason is not None
                     or not _record_matches_master(str(row_json), str(ref), tuple(master))):
                     all_consistent = False
                     break
