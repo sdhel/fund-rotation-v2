@@ -48,6 +48,8 @@ def _record_matches_master(row_json: str, source_ref: str, master: tuple[object,
         payload = json.loads(row_json)
     except (TypeError, json.JSONDecodeError):
         return False
+    if not isinstance(payload, dict):
+        return False
     if payload.get("code") != master[0] or payload.get("trade_date") != master[1]:
         return False
     return all(
