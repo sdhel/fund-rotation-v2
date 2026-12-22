@@ -46,17 +46,18 @@ DO UPDATE SET indicator_value = excluded.indicator_value;
 """
 
 
-def load_quote_history() -> dict[str, pd.DataFrame]:
-    """从SQLite读取ETF日线行情，按代码分组并按日期升序排列。"""
+def load_quote_history(*, include_invalid_rows: bool = False) -> dict[str, pd.DataFrame]:
+    """读取ETF日线；盘中模拟可保留异常行以识别指标断点。"""
     conn: sqlite3.Connection = connect()
     try:
+        where_clause = "" if include_invalid_rows else "WHERE close IS NOT NULL AND close > 0"
         rows = cast(
             list[tuple[str, str, float | None, float | None, float | None, float, float | None, float | None]],
             conn.execute(
-                """
+                f"""
                 SELECT code, trade_date, open, high, low, close, volume, amount
                 FROM daily_quotes
-                WHERE close IS NOT NULL AND close > 0
+                {where_clause}
                 ORDER BY code, trade_date
                 """
             ).fetchall(),
@@ -77,7 +78,9 @@ def load_quote_history() -> dict[str, pd.DataFrame]:
         )
         for column in ("open", "high", "low", "close", "volume", "amount"):
             frame[column] = pd.to_numeric(frame[column], errors="coerce")
-        frame = frame.dropna(subset=["close"]).sort_values("trade_date").reset_index(drop=True)
+        if not include_invalid_rows:
+            frame = frame.dropna(subset=["close"])
+        frame = frame.sort_values("trade_date").reset_index(drop=True)
         result[code] = frame
     return result
 
