@@ -1,7 +1,7 @@
 # 基金轮动 V2.0 项目长记忆
 
 > 用途：跨会话延续项目架构、设计决策、目录规范、已完成工作和未完成事项。  
-> 最近整理：2026-12-22  
+> 最近整理：2026-12-22（持续更新）  
 > 仓库：`sdhel/fund-rotation-v2`，主分支：`main`
 
 ## 1. 项目协作与变更原则
@@ -87,3 +87,41 @@ DT0是DT1—DT7共用数据库基础层，负责数据库路径解析、连接�
 - GitHub Actions `indicator-v32-tests` 成功：compileall通过，全量185 tests通过。
 - 尚未实现：来源无关canonical_event_key和持久化跨来源差异审计；原始响应BLOB及字节级SHA；覆盖证明请求/分页/数量完整性验证。以上仍需先依据细分3.3及逐文件说明继续实施。
 - 本轮未操作生产数据库、未采集行情、未执行数据迁移。ETF正式指标入口仍保持fail-closed。
+
+
+## 2026-12-22 复权审计第二阶段设计与程序命名约束
+
+### A. 所有Python程序统一命名
+
+- 用户明确要求：**所有程序名称统一遵循`DTx_x`命名规则**，例如DT0目录中的`dt0_1_db.py`、`dt0_2_init_db.py`。不得新增`adjustment_provenance.py`、`schema.py`这类不符合项目命名规则的通用程序文件名。
+- 新增程序、重命名程序均须遵循该规则；逐文件程序设计说明的文件名必须与程序文件一一对应。
+- 在复权审计第二阶段修改Python源码前，必须先扫描main分支完整源码目录、现有DTx_x命名样例、目标目录全部Python文件、对应逐文件说明、import关系、调用入口和测试引用。
+- 先形成可审核的旧名→新名映射，确认编号唯一、职责边界清晰且与项目既有命名方式一致；不得凭空或随意分配编号。
+- 命名方案应先写入/更新细分3.3主设计和相关逐文件程序设计说明，再执行文件重命名，并同步修改全部import、入口、测试和说明路径。不得长期保留新旧两套名称混用。
+- 文件夹名（例如`DT3_1_indicators`）本身不能代替对全项目程序命名惯例的核查。若编号归属无法从现有规则唯一确定，应先向用户确认，不得猜测。
+
+### B. 复权审计第二阶段设计已提交，代码尚未实施
+
+- 用户已授权本轮复权审计相关设计和代码直接在GitHub `main` 修改；不需要另建分支。此授权不包含生产数据库操作、行情采集、日历验证或其他未明确要求的生产操作。
+- 细分3.3主设计第10.9节已补充第二阶段数据契约：
+  - 来源快照表增量增加可空字段：`raw_payload_bytes BLOB`、`raw_payload_encoding`、`content_type`、`byte_length`、`hash_basis`、`credential_level`。
+  - 历史TEXT凭证对应的新BLOB字段保持NULL；不得伪造或推算源头原始字节。
+  - 新凭证按原始bytes计算SHA-256；`hash_basis`区分`RAW_BYTES_SHA256_V1`与`LEGACY_TEXT_UTF8_SHA256`。只有严格解码成功的响应才可进入规范事件解析。
+  - 新增追加式覆盖合同表`indicator_adjustment_coverage_contracts`和分页响应凭证表`indicator_adjustment_coverage_responses`。
+  - COMPLETE必须由原子化新接口保存覆盖记录、合同和全部分页响应；旧`save_adjustment_coverage`接口不得再直接写入COMPLETE。
+  - 覆盖证明核验请求区间、接口版本、请求参数、来源历史能力、分页顺序/游标链/终止页、原始响应BLOB及SHA/长度，并核对数量恒等式：
+    - returned = parsed_success + parsed_failure；
+    - parsed_success = normalized_valid + normalized_invalid；
+    - normalized_valid = duplicates + unique_events。
+  - 零条事件也必须保存完整、可验证的终止响应凭证；SHARE_CHANGE必须具备来源引用的`initial_share_basis`。
+  - 事件验证及正式读取要求原始字节凭证达到RAW_BYTES_PARSEABLE等级；旧TEXT凭证不能满足该等级。
+  - Schema迁移只允许增量增加字段、表、索引和触发器；必须幂等，不删除或改写旧数据。专项测试覆盖事务回滚、只读前后行数一致等要求。
+- 第二阶段设计文档已提交main；相关提交：
+  - 主设计：`532d5e90178be3d6975ba8da09d8d229a9d31008`
+  - `adjustment_provenance.py`逐文件说明：`30268b2e92d936711798d689f476572161f5502b`
+  - `schema.py`逐文件说明：`9e0c0448e2868c44e00ac8516562b73759448b6c`
+  - `test_indicators_adjustment_provenance.py`逐文件说明：`754374aaf6bb2d2e1eac42efe456f069e253c76b`
+- **截至本记忆更新时，第二阶段尚未修改Python源码、尚未执行第二阶段新测试。** 上述旧式文件名仅用于描述当前已有文件/说明，不构成允许继续沿用旧命名的例外；应先完成A节命名盘点和映射，再进入代码实施。
+- `canonical_event_key`、跨来源可靠匹配及持久化差异审计仍未实现，且本阶段设计明确暂不实现，后续另行设计。
+- `verified_runner.py`正式ETF指标链路仍未接通，继续保持fail-closed。
+- 本轮未执行数据库迁移、未写入生产数据库、未采集行情、未执行日历验证；GitHub文档提交不代表服务器已同步。
