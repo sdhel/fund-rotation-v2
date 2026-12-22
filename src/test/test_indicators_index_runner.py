@@ -47,6 +47,23 @@ class IndexTechnicalRunnerTests(unittest.TestCase):
         self.assertFalse(any(x.indicator_name.startswith("average_amount") for x in observations))
         self.assertTrue(all(x.input_price_basis == "unadjusted-index-price" for x in observations))
 
+    def test_index_indicators_restart_after_invalid_quote_row(self) -> None:
+        bars = list(self.bars)
+        invalid_day = bars[4].session
+        bars[4] = OHLCBar(invalid_day, None, None, None, None, None, None, source_ok=False)
+        observations = _calculate_index_technical_batch_unchecked(IndexTechnicalInput(
+            self.run, bars, self.refs, "unadjusted-index-price", self.config,
+        ))
+        first_after_gap = {
+            row.indicator_name: row for row in observations
+            if row.trade_date == bars[5].session.isoformat()
+        }
+        for name in ("return_1d", "ma2", "volatility_2d", "max_drawdown_3d"):
+            self.assertIsNone(first_after_gap[name].result.value, name)
+            self.assertEqual(first_after_gap[name].result.status, "INSUFFICIENT", name)
+        for name in ("macd_ema_fast", "macd_ema_slow", "macd_dif", "macd_dea", "macd_hist"):
+            self.assertIsNone(first_after_gap[name].result.value, name)
+
     def test_index_core_volatility_kdj_atr_do_not_require_turnover(self) -> None:
         self.assertEqual(volatility(self.bars, 2, 252.0, 0, "INDEX").status, "VALID")
         kdj_out = kdj(self.bars, 3, 3, 3, 50.0, 50.0, "INDEX")
