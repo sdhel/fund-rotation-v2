@@ -518,65 +518,80 @@ def find_adjustment_event_conflicts(
     ).fetchall()
     return sorted(str(row[0]) for row in rows)
 
-def has_complete_adjustment_coverage(
+def _complete_adjustment_coverage_candidates(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
     source_id: str, required_start: str, required_end: str,
-) -> bool:
-    """Return true only for one COMPLETE record covering the entire requested range."""
+) -> list[tuple[str, dict[str, object]]]:
+    """Return deterministic, hash-verified COMPLETE coverage evidence rows."""
     _valid_date(required_start, "required_start")
     _valid_date(required_end, "required_end")
     if required_start > required_end:
         raise ValueError("required_start must not be after required_end")
     rows = conn.execute(
-        """SELECT covered_start,covered_end,status,source_supports_complete_history,
-                  evidence_json,evidence_sha256
+        """SELECT coverage_id,covered_start,covered_end,status,
+                  source_supports_complete_history,evidence_json,evidence_sha256
            FROM indicator_adjustment_coverage
-           WHERE code=? AND event_type=? AND source_id=?""",
+           WHERE code=? AND event_type=? AND source_id=?
+           ORDER BY coverage_id""",
         (code,event_type,source_id),
     ).fetchall()
-    for start,end,status,provider_complete,evidence_json,evidence_sha in rows:
-        if (
+    candidates: list[tuple[str, dict[str, object]]] = []
+    for coverage_id,start,end,status,provider_complete,evidence_json,evidence_sha in rows:
+        if not (
             status == "COMPLETE" and provider_complete == 1
             and start <= required_start and end >= required_end
-            and isinstance(evidence_json,str) and evidence_sha == _sha256(evidence_json)
+            and isinstance(evidence_json,str)
+            and evidence_sha == _sha256(evidence_json)
         ):
-            try:
-                payload=json.loads(evidence_json)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(payload,dict) and payload:
-                return True
-    return False
+            continue
+        try:
+            payload = json.loads(evidence_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(payload,dict) and payload:
+            candidates.append((str(coverage_id),payload))
+    return candidates
+
+
+def has_complete_adjustment_coverage(
+    conn: sqlite3.Connection, *, code: str, event_type: EventType,
+    source_id: str, required_start: str, required_end: str,
+) -> bool:
+    """Return true only when at least one valid COMPLETE record covers the range."""
+    return bool(_complete_adjustment_coverage_candidates(
+        conn, code=code, event_type=event_type, source_id=source_id,
+        required_start=required_start, required_end=required_end,
+    ))
 
 
 def get_complete_adjustment_coverage_evidence(
     conn: sqlite3.Connection, *, code: str, event_type: EventType,
     source_id: str, required_start: str, required_end: str,
 ) -> dict[str, object] | None:
-    """Return hash-verified evidence for a COMPLETE record covering the range."""
-    _valid_date(required_start, "required_start")
-    _valid_date(required_end, "required_end")
-    rows = conn.execute(
-        """SELECT covered_start,covered_end,status,source_supports_complete_history,
-                  evidence_json,evidence_sha256
-           FROM indicator_adjustment_coverage
-           WHERE code=? AND event_type=? AND source_id=?""",
-        (code,event_type,source_id),
-    ).fetchall()
-    for start,end,status,provider_complete,evidence_json,evidence_sha in rows:
-        if (
-            status == "COMPLETE" and provider_complete == 1
-            and start <= required_start and end >= required_end
-            and isinstance(evidence_json,str) and evidence_sha == _sha256(evidence_json)
+    """Return deterministic evidence, rejecting conflicting opening share bases."""
+    candidates = _complete_adjustment_coverage_candidates(
+        conn, code=code, event_type=event_type, source_id=source_id,
+        required_start=required_start, required_end=required_end,
+    )
+    if not candidates:
+        return None
+    if event_type == "SHARE_CHANGE":
+        opening_bases = {
+            payload.get("initial_share_basis")
+            for _,payload in candidates
+            if isinstance(payload.get("initial_share_basis"),str)
+            and payload.get("initial_share_basis").strip()
+        }
+        # Every qualifying proof must explicitly carry the same anchor.
+        if len(opening_bases) != 1 or any(
+            not isinstance(payload.get("initial_share_basis"),str)
+            or not payload.get("initial_share_basis").strip()
+            for _,payload in candidates
         ):
-            try:
-                payload=json.loads(evidence_json)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(payload,dict) and payload:
-                return payload
-    return None
-
+            return None
+    # Candidate rows are ordered by immutable coverage_id, so identical
+    # opening-basis proofs produce a stable result independent of row order.
+    return candidates[0][1]
 
 def load_verified_adjustment_events(
     conn: sqlite3.Connection, *, code: str, required_start: str,
