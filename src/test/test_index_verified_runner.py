@@ -125,6 +125,18 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
                 self.conn, self._run(), self.config,
             )
 
+    def test_audit_outside_batch_date_range_blocks_calculation(self) -> None:
+        self._save_quotes()
+        self.conn.execute(
+            """UPDATE index_quote_ingestion_batches
+               SET requested_start='20261215'
+               WHERE index_code='000300'"""
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+
     def test_latest_date_must_have_a_quote(self) -> None:
         self._save_quotes()
         with self.assertRaisesRegex(ValueError, "latest loaded daily index quote date"):
