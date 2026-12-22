@@ -1,4 +1,4 @@
-"""Calendar-aware chunk planning and conservative quote-ingestion deduplication."""
+"""Date-chunk planning and conservative quote-ingestion deduplication."""
 from __future__ import annotations
 
 import hashlib
@@ -54,52 +54,36 @@ def _record_matches_master(row_json: str, source_ref: str, master: tuple[object,
 
 
 def completed_chunk_exists(conn: sqlite3.Connection, code: str, start_date: str, end_date: str) -> bool:
-    """Skip only a fully calendar-verified chunk whose every audit copy matches master data."""
+    """Skip only a complete, clean batch whose audit copies match master data."""
     start = f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}"
     end = f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}"
-    versions = conn.execute(
-        """SELECT version_id,version_name FROM exchange_calendar_versions
-           WHERE exchange='SSE' AND status='VERIFIED'
-             AND valid_from<=? AND valid_to>=?""", (start, end),
-    ).fetchall()
-    if len(versions) != 1:
-        return False
-    version_id, version_name = versions[0]
-    expected_dates = {
-        str(row[0]) for row in conn.execute(
-            """SELECT calendar_date FROM exchange_calendar_days
-               WHERE version_id=? AND is_trading_day=1 AND calendar_date BETWEEN ? AND ?""",
-            (version_id, start, end),
-        ).fetchall()
-    }
-    if not expected_dates:
-        return False
     candidates = conn.execute(
         """SELECT batch_id,raw_row_count,persisted_record_count,rejected_record_count,
-                  ingestion_status,calendar_version,quality_status
+                  ingestion_status
            FROM quote_ingestion_batches
            WHERE source_id='akshare.stock_zh_a_hist_tx'
              AND requested_start=? AND requested_end=? AND ingestion_status='SUCCESS'
            ORDER BY fetched_at DESC""", (start_date, end_date),
     ).fetchall()
     for batch in candidates:
-        batch_id, raw_count, persisted_count, rejected_count, status, cal_version, batch_quality = batch
-        if (status != "SUCCESS" or raw_count != len(expected_dates)
-            or persisted_count != len(expected_dates) or rejected_count != 0
-            or cal_version != version_name or batch_quality != "CALENDAR_VERIFIED"):
+        batch_id, raw_count, persisted_count, rejected_count, status = batch
+        if (status != "SUCCESS" or persisted_count <= 0 or rejected_count != 0
+            or raw_count != persisted_count + rejected_count):
             continue
         batch_rows = conn.execute(
-            """SELECT trade_date,ingestion_validation,indicator_quality_status,
+            """SELECT code,trade_date,ingestion_validation,indicator_quality_status,
                       indicator_quality_reason
-               FROM quote_ingestion_records WHERE batch_id=? AND code=?""",
-            (batch_id, code),
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
         ).fetchall()
-        returned_dates = {str(row[0]) for row in batch_rows}
-        if (len(batch_rows) != len(expected_dates) or returned_dates != expected_dates
-            or any(row[1] != "PASS" or row[2] != "VALID" or row[3] is not None for row in batch_rows)):
+        if (len(batch_rows) != persisted_count
+            or any(row[0] != code or not (start <= str(row[1]) <= end)
+                   or row[2] != "PASS" or row[3] != "VALID" or row[4] is not None
+                   for row in batch_rows)):
             continue
         all_consistent = True
-        for trade_date in sorted(expected_dates):
+        for row in batch_rows:
+            trade_date = str(row[1])
             master = conn.execute(
                 """SELECT code,trade_date,open,high,low,close,volume,amount
                    FROM daily_quotes WHERE code=? AND trade_date=?""", (code, trade_date),
