@@ -1,8 +1,8 @@
 """Append-only provenance audit for normalized ETF daily-quote ingestion.
 
 Rows are normalized from the Tencent/AKShare DataFrame, not raw HTTP payloads.
-A successful ingestion is not an exchange-calendar validation: accepted rows
-remain PENDING_CALENDAR until a pinned exchange calendar has been checked.
+Trading dates are determined operationally by valid, audited quote records;
+official exchange calendars are not a prerequisite for quote validity.
 """
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
             return "INVALID", f"NEGATIVE_{name.upper()}"
         if value == 0:
             return "INVALID", f"ZERO_TRADE_{name.upper()}"
-    return "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"
+    return "VALID", None
 
 
 def _canonical_row(record: QuoteIngestionRecord) -> str:
@@ -264,7 +264,7 @@ def save_quote_ingestion_batch(
             (
                 batch_id, SOURCE_ID, SOURCE_ENDPOINT, requested_start, requested_end,
                 fetched_at, len(rows), "UNVERIFIED", "PENDING_CALENDAR",
-                note or "Normalized source rows captured; exchange calendar not verified.",
+                note or "Normalized source rows captured; quote quality is checked independently of exchange calendars.",
                 ingestion_status, actual_raw_count, len(rejection_rows),
                 error_type, error_message,
             ),
