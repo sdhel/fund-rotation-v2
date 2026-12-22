@@ -88,6 +88,24 @@ class QuoteBackfillTests(unittest.TestCase):
         self.conn.execute("UPDATE daily_quotes SET close=99 WHERE trade_date='2026-01-05'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
+    def test_resume_does_not_skip_when_same_row_has_wrong_source_audit_copy(self) -> None:
+        self._insert_complete_batch()
+        payload = {"code":"510720","trade_date":"2026-01-01","open":10.0,"high":10.0,
+                   "low":10.0,"close":10.0,"volume":100.0,"amount":1000.0}
+        row_json = json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+        ref = "sha256:" + hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            """INSERT INTO quote_ingestion_batches VALUES
+               ('b2','other.provider','20260101','20260105','SUCCESS',
+                1,1,0,'2026-12-17T00:00:00+00:00','OTHER','VALID')"""
+        )
+        self.conn.execute(
+            """INSERT INTO quote_ingestion_records VALUES
+               ('b2','510720','2026-01-01',?,?,'PASS','VALID',NULL)""",
+            (ref,row_json),
+        )
+        self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+
     def test_resume_does_not_require_calendar_tables(self) -> None:
         self._insert_complete_batch()
         self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
