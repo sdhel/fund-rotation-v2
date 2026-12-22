@@ -161,8 +161,8 @@ DT0是DT1—DT7共用数据库基础层，负责数据库路径解析、连接�
 ### 验证状态与边界
 
 - GitHub main代码提交：`54bb8e2688a6c554017ff29df7f7df8351940921`。
-- GitHub Actions `indicator-v32-tests`已因该push触发，Run ID `51070652027`，当时状态为QUEUED；必须等到完成后再记录最终测试结论。
+- GitHub Actions `indicator-v32-tests`已完成，Run ID `51070652027`，结论SUCCESS；Compile source及所有测试分组均成功。工作流地址：https://github.com/sdhel/fund-rotation-v2/actions/runs/51070652027。
 - 已通过Git树核对：原12个旧模块路径为0；新编号模块为12个，加固定`__init__.py`共13个Python文件；12份新编号逐文件说明存在，旧说明路径为0。
-- 已抽查新模块、包导出、DT3/DT0调用入口和测试的import行，未发现旧模块路径残留。仍须以CI最终结果作为可运行性验收。
+- 已抽查新模块、包导出、DT3/DT0调用入口和测试的import行，未发现旧模块路径残留；GitHub Actions全量工作流成功，命名重构通过当前CI验收。
 - 本轮仅做命名和import/文档引用同步，不改变公式、业务逻辑、Schema、数据库表和数据，不执行数据库迁移，不采集行情，不操作生产数据库。
 - 第二阶段BLOB来源凭证、原始字节SHA、coverage合同/分页响应与数量校验仍未实施；CI通过也不代表这些业务能力已完成。
