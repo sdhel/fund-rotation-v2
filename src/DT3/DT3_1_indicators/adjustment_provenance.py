@@ -159,6 +159,8 @@ CREATE TABLE IF NOT EXISTS indicator_adjustment_verified_events (
     announcement_date TEXT NOT NULL,
     normalized_value REAL NOT NULL,
     share_basis TEXT,
+    share_basis_before TEXT,
+    share_basis_after TEXT,
     calculation_inputs_json TEXT NOT NULL,
     calculation_method TEXT NOT NULL,
     adjustment_factor REAL NOT NULL,
@@ -184,6 +186,18 @@ def initialize_adjustment_provenance_schema(conn: sqlite3.Connection) -> None:
     """Create additive append-only source, coverage, and verified-event tables."""
     conn.executescript(SCHEMA)
     conn.executescript(VERIFIED_EVENT_SCHEMA)
+    # Additive compatibility migration: historical rows remain NULL and therefore
+    # cannot pass the new share-basis-chain gate.
+    columns = {
+        str(row[1]) for row in conn.execute(
+            "PRAGMA table_info(indicator_adjustment_verified_events)"
+        ).fetchall()
+    }
+    for column in ("share_basis_before", "share_basis_after"):
+        if column not in columns:
+            conn.execute(
+                f"ALTER TABLE indicator_adjustment_verified_events ADD COLUMN {column} TEXT"
+            )
 
 
 
@@ -231,12 +245,17 @@ def save_verified_adjustment_event(
     announcement_date_field: str, share_basis: str | None = None,
     share_basis_field: str | None = None, previous_close: float | None = None,
     previous_close_ref: str | None = None,
+    share_basis_before: str | None = None,
+    share_basis_after: str | None = None,
+    share_basis_before_field: str | None = None,
+    share_basis_after_field: str | None = None,
 ) -> float:
     """Verify source linkage and calculate the adjustment factor internally.
 
     CASH_DIVIDEND raw_value is cash per unit on the declared share_basis;
     previous_close must use that same basis. SHARE_CHANGE raw_value is k =
     post-change units / pre-change units, matching core.py's convention.
+    SHARE_CHANGE also requires source-backed before/after basis identifiers.
     """
     required = (verified_event_id, code, event_id, source_snapshot_id, created_at)
     if any(not isinstance(value, str) or not value.strip() for value in required):
@@ -306,15 +325,31 @@ def save_verified_adjustment_event(
     else:
         if previous_close is not None or share_basis is not None or share_basis_field is not None or previous_close_ref is not None:
             raise ValueError("share change must not supply cash-dividend inputs")
+        required_basis = (
+            share_basis_before, share_basis_after,
+            share_basis_before_field, share_basis_after_field,
+        )
+        if any(not isinstance(value, str) or not value.strip() for value in required_basis):
+            raise ValueError("share change requires source-backed before/after share-basis identifiers")
+        if raw_source.get(share_basis_before_field) != share_basis_before:
+            raise ValueError("share_basis_before does not match linked source field")
+        if raw_source.get(share_basis_after_field) != share_basis_after:
+            raise ValueError("share_basis_after does not match linked source field")
+        if share_basis_before == share_basis_after:
+            raise ValueError("share change before/after basis identifiers must differ")
         factor = 1.0 / raw
         inputs = {
             "k_post_units_over_pre_units": raw,
+            "share_basis_before": share_basis_before,
+            "share_basis_after": share_basis_after,
+            "share_basis_before_field": share_basis_before_field,
+            "share_basis_after_field": share_basis_after_field,
             "source_sha256": source[3],
             "raw_value_field": raw_value_field,
             "event_date_field": event_date_field,
             "announcement_date_field": announcement_date_field,
         }
-        method = "SHARE_CHANGE_INVERSE_K_V1"
+        method = "SHARE_CHANGE_INVERSE_K_V2"
     if not math.isfinite(factor) or factor <= 0:
         raise ValueError("computed adjustment factor must be finite and positive")
     inputs_json = json.dumps(inputs, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -322,11 +357,12 @@ def save_verified_adjustment_event(
     conn.execute(
         """INSERT INTO indicator_adjustment_verified_events
         (verified_event_id,code,event_type,event_id,source_snapshot_id,event_date,
-         announcement_date,normalized_value,share_basis,calculation_inputs_json,
-         calculation_method,adjustment_factor,calculation_sha256,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+         announcement_date,normalized_value,share_basis,share_basis_before,share_basis_after,
+         calculation_inputs_json,calculation_method,adjustment_factor,calculation_sha256,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (verified_event_id,code,event_type,event_id,source_snapshot_id,event_date,
-         announcement_date,raw,share_basis,inputs_json,method,factor,calc_hash,created_at),
+         announcement_date,raw,share_basis,share_basis_before,share_basis_after,
+         inputs_json,method,factor,calc_hash,created_at),
     )
     return factor
 
@@ -420,14 +456,24 @@ def verify_adjustment_calculation(
             }
             expected_factor=(close-raw)/close
         elif event_type == "SHARE_CHANGE":
-            if method != "SHARE_CHANGE_INVERSE_K_V1" or share_basis is not None:
+            if method != "SHARE_CHANGE_INVERSE_K_V2" or share_basis is not None:
                 return False
             if any(k in inputs for k in ("previous_close","previous_close_ref","share_basis","share_basis_field","cash_per_unit")):
+                return False
+            before, after = inputs.get("share_basis_before"), inputs.get("share_basis_after")
+            before_field, after_field = inputs.get("share_basis_before_field"), inputs.get("share_basis_after_field")
+            if not all(isinstance(v,str) and v.strip() for v in (before,after,before_field,after_field)):
+                return False
+            if before == after or raw_source.get(before_field) != before or raw_source.get(after_field) != after:
                 return False
             if inputs.get("k_post_units_over_pre_units") != raw:
                 return False
             expected_inputs={
                 "k_post_units_over_pre_units":raw,
+                "share_basis_before":before,
+                "share_basis_after":after,
+                "share_basis_before_field":before_field,
+                "share_basis_after_field":after_field,
                 "source_sha256":source_hash,
                 "raw_value_field":inputs["raw_value_field"],
                 "event_date_field":inputs["event_date_field"],
@@ -595,14 +641,58 @@ def load_verified_adjustment_events(
         )
         for values in dividends_by_id.values()
     ]
+    share_rows = conn.execute(
+        """SELECT e.event_id,e.event_date,e.announcement_date,e.normalized_value,
+                  e.calculation_inputs_json
+           FROM indicator_adjustment_verified_events e
+           JOIN indicator_adjustment_event_sources s
+             ON s.source_snapshot_id=e.source_snapshot_id
+           WHERE e.code=? AND e.event_type='SHARE_CHANGE'
+             AND e.event_date>=? AND e.event_date<=? AND e.announcement_date<=?
+             AND s.source_id=?
+           ORDER BY e.event_date,e.event_id,e.verified_event_id""",
+        (code, required_start, as_of_date, as_of_date, share_change_source_id),
+    ).fetchall()
+    basis_events = []
+    for event_id,event_date,announcement_date,raw_value,inputs_json in share_rows:
+        inputs = json.loads(inputs_json)
+        basis_events.append((
+            str(event_id), str(event_date), str(announcement_date),
+            float(raw_value), inputs.get("share_basis_before"), inputs.get("share_basis_after"),
+        ))
+
+    # Enforce a single continuous basis chain. The first event establishes
+    # its own opening basis; every later event must start at the prior closing basis.
+    basis_events.sort(key=lambda item: (item[1], item[0]))
+    for previous, current in zip(basis_events, basis_events[1:]):
+        if previous[5] != current[4]:
+            raise ValueError(
+                f"share-basis chain is discontinuous between {previous[0]} and {current[0]}"
+            )
+
+    # A dividend's declared basis must equal the basis active on its ex-date.
+    for dividend in dividends:
+        active_basis = None
+        for item in basis_events:
+            if item[1] <= dividend.ex_date.isoformat():
+                active_basis = item[5]
+            else:
+                break
+        if active_basis is not None and dividend.share_basis != active_basis:
+            raise ValueError(
+                f"cash dividend share basis does not match active basis on {dividend.ex_date}"
+            )
+        if active_basis is None and basis_events and dividend.ex_date >= date.fromisoformat(basis_events[0][1]):
+            raise ValueError("cash dividend has no verifiable active share basis")
+
     shares = [
         ShareChangeEvent(
-            effective_date=date.fromisoformat(str(values[0])),
-            k=float(values[2]),
-            announcement_date=date.fromisoformat(str(values[1])),
+            effective_date=date.fromisoformat(item[1]),
+            k=float(item[3]),
+            announcement_date=date.fromisoformat(item[2]),
             source_verified=True,
         )
-        for values in shares_by_id.values()
+        for item in basis_events
     ]
 
     share_dates: set[date] = set()
