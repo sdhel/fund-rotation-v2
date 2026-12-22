@@ -49,13 +49,14 @@ class VerifiedRunnerIntegrationTests(unittest.TestCase):
             {"test": True}, {"source": "database-gate"},
         )
 
-    def test_valid_quote_is_accepted_without_calendar_tables(self) -> None:
+    def test_valid_quote_passes_provenance_but_blocks_until_adjusted(self) -> None:
         self._save_quote()
-        observations = calculate_etf_technical_batch_from_db(
-            self.conn, self._run(), self.config,
-        )
-        self.assertTrue(observations)
-        self.assertTrue(all(x.source_ref.startswith("sha256:") for x in observations))
+        with self.assertRaisesRegex(
+            NotImplementedError, "verified cash-dividend and share-change adjustments"
+        ):
+            calculate_etf_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
 
     def test_invalid_zero_turnover_quote_is_blocked(self) -> None:
         self._save_quote(volume=0.0, amount=0.0)
