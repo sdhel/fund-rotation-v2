@@ -1,4 +1,4 @@
-"""Tests for safe, calendar-aware quote chunk deduplication."""
+"""Tests for safe quote chunk deduplication without calendar dependencies."""
 from __future__ import annotations
 
 import hashlib
@@ -71,7 +71,7 @@ class QuoteBackfillTests(unittest.TestCase):
                    ('b1','510720',?,?,?,'PASS','VALID',NULL)""", (day,ref,row_json),
             )
 
-    def test_resume_skips_only_complete_successful_calendar_coverage(self) -> None:
+    def test_resume_skips_complete_clean_batch_without_calendar_verification(self) -> None:
         self._insert_complete_batch()
         self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
@@ -94,10 +94,10 @@ class QuoteBackfillTests(unittest.TestCase):
         self.conn.execute("UPDATE daily_quotes SET close=99 WHERE trade_date='2026-01-05'")
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
-    def test_resume_does_not_skip_without_one_verified_calendar(self) -> None:
+    def test_resume_does_not_require_calendar_tables_or_verified_version(self) -> None:
         self._insert_complete_batch()
         self.conn.execute("UPDATE exchange_calendar_versions SET status='PENDING_REVIEW'")
-        self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+        self.assertTrue(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
 
 
 if __name__ == "__main__":
