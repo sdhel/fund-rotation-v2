@@ -75,3 +75,15 @@ DT0是DT1—DT7共用数据库基础层，负责数据库路径解析、连接�
 3. 已盘点main分支共90个Python文件，其中45个非测试源码文件、45个测试目录文件；按DT0、DT1、DT2、DT3和test分组整理说明。
 4. 程序修改前先读该程序说明；设计改变先改主设计和程序设计说明，之后才改代码。
 5. 本轮先做文档，不改业务Python代码、不写数据库、不采集行情、不执行日历验证。
+
+ 
+## 2026-12-22 复权来源冲突与正式来源过滤第一阶段
+
+- 本轮在GitHub `main` 直接提交；用户明确要求本轮复权审计设计和相关程序文档无需另建分支。当前主线不再依赖`docs/per-file-program-design`作为后续修改工作分支。
+- 细分3.3主设计新增多来源模型、来源内/跨来源冲突边界、原始凭证BLOB与SHA口径、覆盖证明字段/数量契约、正式来源SQL过滤和as_of时间口径。
+- 逐文件说明已更新：`adjustment_provenance.py`、`adjustment_repository.py`、`schema.py`、`verified_runner.py`及三份关联测试说明。
+- 第一阶段已修改`src/DT3/DT3_1_indicators/adjustment_provenance.py`：冲突检测按来源内部比较规范化业务字段，不再因原始SHA或calculation SHA不同直接报业务冲突；正式事件加载SQL按分红/份额变动各自指定的正式source_id过滤；来源内冲突检查限定正式source_id。
+- 第一阶段测试已调整：不同原始SHA但业务字段一致不冲突；业务字段不同产生来源内冲突；非正式来源事件不混入正式结果，非正式来源冲突不阻断正式来源；正式来源内部冲突阻断。
+- GitHub Actions `indicator-v32-tests` 成功：compileall通过，全量185 tests通过。
+- 尚未实现：来源无关canonical_event_key和持久化跨来源差异审计；原始响应BLOB及字节级SHA；覆盖证明请求/分页/数量完整性验证。以上仍需先依据细分3.3及逐文件说明继续实施。
+- 本轮未操作生产数据库、未采集行情、未执行数据迁移。ETF正式指标入口仍保持fail-closed。
