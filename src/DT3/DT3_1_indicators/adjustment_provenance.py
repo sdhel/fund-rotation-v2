@@ -404,6 +404,11 @@ def verify_adjustment_calculation(
             ref=inputs.get("previous_close_ref")
             if not isinstance(ref,str) or not ref.strip():
                 return False
+            if not verify_previous_close_reference(
+                conn, code=code, event_date=event_date, previous_close=close,
+                previous_close_ref=ref,
+            ):
+                return False
             expected_inputs={
                 "previous_close":close,"cash_per_unit":raw,
                 "share_basis":share_basis,"source_sha256":source_hash,
