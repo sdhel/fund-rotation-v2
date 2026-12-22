@@ -416,11 +416,8 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         )
         self.assertEqual(len(shares), 2)
 
-        # A separate database state with a broken link must fail closed.
-        self.conn.execute("DELETE FROM indicator_adjustment_verified_events")
-        self.conn.execute("DELETE FROM indicator_adjustment_event_sources")
-        add_share("share-c", "verified-c", "2026-06-01", "units-v1", "units-v2")
-        add_share("share-d", "verified-d", "2026-07-01", "units-v9", "units-v3")
+        # An additional event with a broken link must fail closed.
+        add_share("share-c", "verified-c", "2026-08-01", "units-v9", "units-v3")
         with self.assertRaisesRegex(ValueError, "share-basis chain is discontinuous"):
             load_verified_adjustment_events(
                 self.conn, code="510720", required_start="2020-01-01",
