@@ -6,7 +6,7 @@ import json
 import sqlite3
 import unittest
 
-from src.DT1.quote_backfill import completed_chunk_exists, iter_date_chunks
+from src.DT1.quote_backfill import _record_matches_master, completed_chunk_exists, iter_date_chunks
 
 
 class QuoteBackfillTests(unittest.TestCase):
@@ -82,6 +82,11 @@ class QuoteBackfillTests(unittest.TestCase):
                WHERE trade_date='2026-01-05'"""
         )
         self.assertFalse(completed_chunk_exists(self.conn,"510720","20260101","20260105"))
+
+    def test_record_match_rejects_non_object_json_payload(self) -> None:
+        self.assertFalse(_record_matches_master("[]", "sha256:unused", (
+            "510720", "2026-01-01", 10.0, 10.0, 10.0, 10.0, 100.0, 1000.0,
+        )))
 
     def test_resume_does_not_skip_when_master_quote_differs_from_audit(self) -> None:
         self._insert_complete_batch()
