@@ -38,7 +38,7 @@ def _verified_source_ref(
     audits = conn.execute(
         """SELECT r.source_record_ref,r.source_row_json,r.ingestion_validation,
                   r.indicator_quality_status,r.indicator_quality_reason,
-                  b.source_id,b.ingestion_status
+                  b.source_id,b.ingestion_status,b.requested_start,b.requested_end
            FROM quote_ingestion_records r
            JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.code=? AND r.trade_date=?
@@ -50,12 +50,22 @@ def _verified_source_ref(
 
     refs: set[str] = set()
     normalized_rows: set[str] = set()
-    for ref, row_json, ingestion, quality, reason, source_id, batch_status in audits:
+    for (
+        ref, row_json, ingestion, quality, reason, source_id,
+        batch_status, requested_start, requested_end,
+    ) in audits:
         if ingestion != "PASS" or quality != "VALID" or reason is not None:
             return None
         if source_id != SOURCE_ID:
             return None
         if batch_status not in {"SUCCESS", "PARTIAL"}:
+            return None
+        compact_date = trade_date.replace("-", "")
+        if not (
+            isinstance(requested_start, str)
+            and isinstance(requested_end, str)
+            and requested_start <= compact_date <= requested_end
+        ):
             return None
         if not isinstance(ref, str) or not ref.startswith("sha256:"):
             return None
