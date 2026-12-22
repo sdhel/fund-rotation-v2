@@ -9,6 +9,8 @@ from src.DT3.DT3_1_indicators.adjustment_provenance import (
     initialize_adjustment_provenance_schema,
     save_adjustment_coverage,
     save_event_source_snapshot,
+    save_verified_adjustment_event,
+    find_adjustment_event_conflicts,
 )
 
 
@@ -86,6 +88,91 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             source_id="fund-manager", required_start="2019-01-01",
             required_end="2026-12-22",
         ))
+
+
+    def save_snapshot(self, snapshot_id: str, event_type: str, event_id: str, payload: str) -> None:
+        save_event_source_snapshot(
+            self.conn, source_snapshot_id=snapshot_id, code="510720",
+            event_type=event_type, event_id=event_id, source_id="fund-manager",
+            source_document_id="notice-" + snapshot_id, raw_payload=payload,
+            source_sha256=self.digest(payload),
+            captured_at="2026-12-22T10:00:00+08:00",
+        )
+
+    def test_cash_dividend_factor_is_computed_from_linked_source(self) -> None:
+        self.save_snapshot("cash-snap", "CASH_DIVIDEND", "cash-1", '{"cash":0.01}')
+        factor = save_verified_adjustment_event(
+            self.conn, verified_event_id="verified-cash-1", code="510720",
+            event_type="CASH_DIVIDEND", event_id="cash-1",
+            source_snapshot_id="cash-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=0.01,
+            share_basis="per_current_unit", previous_close=1.0,
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        self.assertAlmostEqual(factor, 0.99)
+        stored = self.conn.execute(
+            "SELECT calculation_method, adjustment_factor FROM indicator_adjustment_verified_events"
+        ).fetchone()
+        self.assertEqual(stored[0], "CASH_DIVIDEND_PREVIOUS_CLOSE_V1")
+        self.assertAlmostEqual(stored[1], 0.99)
+
+    def test_share_change_factor_uses_core_k_convention(self) -> None:
+        self.save_snapshot("share-snap", "SHARE_CHANGE", "share-1", '{"k":2}')
+        factor = save_verified_adjustment_event(
+            self.conn, verified_event_id="verified-share-1", code="510720",
+            event_type="SHARE_CHANGE", event_id="share-1",
+            source_snapshot_id="share-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        self.assertEqual(factor, 0.5)
+
+    def test_verified_event_rejects_unlinked_or_mismatched_source(self) -> None:
+        self.save_snapshot("wrong-snap", "SHARE_CHANGE", "different-event", '{"k":2}')
+        with self.assertRaisesRegex(ValueError, "matching source snapshot"):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id="verified-1", code="510720",
+                event_type="SHARE_CHANGE", event_id="share-1",
+                source_snapshot_id="wrong-snap", event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=2.0,
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+
+    def test_verified_cash_event_requires_same_basis_and_valid_previous_close(self) -> None:
+        self.save_snapshot("cash-snap-2", "CASH_DIVIDEND", "cash-2", '{"cash":0.02}')
+        with self.assertRaisesRegex(ValueError, "share_basis"):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id="verified-cash-2", code="510720",
+                event_type="CASH_DIVIDEND", event_id="cash-2",
+                source_snapshot_id="cash-snap-2", event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=0.02,
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+        with self.assertRaisesRegex(ValueError, "exceed"):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id="verified-cash-3", code="510720",
+                event_type="CASH_DIVIDEND", event_id="cash-2",
+                source_snapshot_id="cash-snap-2", event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=0.02,
+                share_basis="per_unit", previous_close=0.01,
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+
+    def test_duplicate_event_with_different_source_hash_is_conflict(self) -> None:
+        self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2}')
+        self.save_snapshot("share-snap-b", "SHARE_CHANGE", "share-dup", '{"k":2.0}')
+        for verified_id, snapshot in (("v-a", "share-snap-a"), ("v-b", "share-snap-b")):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id=verified_id, code="510720",
+                event_type="SHARE_CHANGE", event_id="share-dup",
+                source_snapshot_id=snapshot, event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=2.0,
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+        self.assertEqual(
+            find_adjustment_event_conflicts(self.conn, code="510720", event_type="SHARE_CHANGE"),
+            ["share-dup"],
+        )
 
     def test_zero_event_rows_do_not_create_complete_coverage(self) -> None:
         self.assertFalse(has_complete_adjustment_coverage(
