@@ -125,3 +125,44 @@ DT0是DT1—DT7共用数据库基础层，负责数据库路径解析、连接�
 - `canonical_event_key`、跨来源可靠匹配及持久化差异审计仍未实现，且本阶段设计明确暂不实现，后续另行设计。
 - `verified_runner.py`正式ETF指标链路仍未接通，继续保持fail-closed。
 - 本轮未执行数据库迁移、未写入生产数据库、未采集行情、未执行日历验证；GitHub文档提交不代表服务器已同步。
+
+
+## 2026-12-22 DT3_1指标模块统一编号重命名
+
+用户要求先统一程序名称，再继续复权审计第二阶段。已在GitHub `main` 完成DT3_1指标子模块重命名，当前代码提交为 `54bb8e2688a6c554017ff29df7f7df8351940921`。
+
+### 固定映射
+
+| 原文件名 | 新文件名 |
+|---|---|
+| `core.py` | `dt3_1_1_core.py` |
+| `quality.py` | `dt3_1_2_quality.py` |
+| `repository.py` | `dt3_1_3_repository.py` |
+| `quality_repository.py` | `dt3_1_4_quality_repository.py` |
+| `adjustment_repository.py` | `dt3_1_5_adjustment_repository.py` |
+| `adjustment_provenance.py` | `dt3_1_6_adjustment_provenance.py` |
+| `runner.py` | `dt3_1_7_runner.py` |
+| `specialized.py` | `dt3_1_8_specialized.py` |
+| `dividends.py` | `dt3_1_9_dividends.py` |
+| `config_loader.py` | `dt3_1_10_config_loader.py` |
+| `schema.py` | `dt3_1_11_schema.py` |
+| `verified_runner.py` | `dt3_1_12_verified_runner.py` |
+
+### 同步内容
+
+- 12个源码模块已改名，原文件路径已从main移除。
+- 12份逐文件程序设计说明同步改名，仍与源码一一对应。
+- 包内相对导入、`__init__.py`导出已更新。
+- 外部引用已更新：`src/DT3/DT3_2_index_indicators.py`、`src/DT3/calculate_indicators.py`、`src/DT0/dt0_2_init_db.py`。
+- 已扫描全部45个测试目录Python文件，更新所有引用旧模块路径的相关测试；测试文件名仍保留`test_*.py`以满足测试发现规则。
+- 更新了DT3程序总览、逐文件说明索引、细分3.3第10.10节及相关调用方/测试的逐文件设计说明。
+- `__init__.py`为Python固定包入口，不能改名；测试文件采用测试发现命名约定，不作为普通业务模块编号。
+
+### 验证状态与边界
+
+- GitHub main代码提交：`54bb8e2688a6c554017ff29df7f7df8351940921`。
+- GitHub Actions `indicator-v32-tests`已因该push触发，Run ID `51070652027`，当时状态为QUEUED；必须等到完成后再记录最终测试结论。
+- 已通过Git树核对：原12个旧模块路径为0；新编号模块为12个，加固定`__init__.py`共13个Python文件；12份新编号逐文件说明存在，旧说明路径为0。
+- 已抽查新模块、包导出、DT3/DT0调用入口和测试的import行，未发现旧模块路径残留。仍须以CI最终结果作为可运行性验收。
+- 本轮仅做命名和import/文档引用同步，不改变公式、业务逻辑、Schema、数据库表和数据，不执行数据库迁移，不采集行情，不操作生产数据库。
+- 第二阶段BLOB来源凭证、原始字节SHA、coverage合同/分页响应与数量校验仍未实施；CI通过也不代表这些业务能力已完成。
