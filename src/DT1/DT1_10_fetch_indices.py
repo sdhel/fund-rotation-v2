@@ -83,8 +83,6 @@ def _to_price(value: object) -> float | None:
 def parse_tencent_index_frame(
     index_code: str, frame: pd.DataFrame, start_date: str, end_date: str,
 ) -> tuple[list[IndexQuoteRecord], list[IndexQuoteRejection]]:
-    required = ("date", "open", "high", "low", "close")
-    missing = [name for name in required if name not in frame.columns]
     if "date" not in frame.columns and not frame.empty:
         raise ValueError("腾讯指数行情缺少日期字段：date")
     start = pd.to_datetime(start_date, format="%Y%m%d")
