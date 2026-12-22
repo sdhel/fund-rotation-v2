@@ -11,6 +11,7 @@ from src.DT3.DT3_1_indicators.adjustment_provenance import (
     save_event_source_snapshot,
     save_verified_adjustment_event,
     find_adjustment_event_conflicts,
+    verify_adjustment_calculation,
 )
 
 
@@ -186,6 +187,53 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 announcement_date_field="announcement_date",
                 created_at="2026-12-22T10:01:00+08:00",
             )
+
+
+    def test_independent_calculation_verification_accepts_valid_cash_and_share_events(self) -> None:
+        self.save_snapshot("verify-cash-snap", "CASH_DIVIDEND", "verify-cash", '{"cash":0.01,"ex_date":"2026-06-01","announcement_date":"2026-05-20","basis":"per_current_unit"}')
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="verify-cash-event", code="510720",
+            event_type="CASH_DIVIDEND", event_id="verify-cash",
+            source_snapshot_id="verify-cash-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=0.01,
+            share_basis="per_current_unit", share_basis_field="basis",
+            previous_close=1.0, previous_close_ref="quotes:510720:2026-05-29",
+            raw_value_field="cash", event_date_field="ex_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        self.save_snapshot("verify-share-snap", "SHARE_CHANGE", "verify-share", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="verify-share-event", code="510720",
+            event_type="SHARE_CHANGE", event_id="verify-share",
+            source_snapshot_id="verify-share-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        self.assertTrue(verify_adjustment_calculation(self.conn, verified_event_id="verify-cash-event"))
+        self.assertTrue(verify_adjustment_calculation(self.conn, verified_event_id="verify-share-event"))
+        self.assertFalse(verify_adjustment_calculation(self.conn, verified_event_id="missing-event"))
+
+    def test_independent_calculation_verification_rejects_tampered_factor(self) -> None:
+        self.save_snapshot("verify-tamper-snap", "SHARE_CHANGE", "verify-tamper", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="verify-tamper-event", code="510720",
+            event_type="SHARE_CHANGE", event_id="verify-tamper",
+            source_snapshot_id="verify-tamper-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        self.assertTrue(verify_adjustment_calculation(self.conn, verified_event_id="verify-tamper-event"))
+        self.conn.execute("DROP TRIGGER trg_adjustment_verified_events_no_update")
+        self.conn.execute(
+            "UPDATE indicator_adjustment_verified_events SET adjustment_factor=0.75 "
+            "WHERE verified_event_id='verify-tamper-event'"
+        )
+        self.assertFalse(verify_adjustment_calculation(self.conn, verified_event_id="verify-tamper-event"))
 
     def test_duplicate_event_with_different_source_hash_is_conflict(self) -> None:
         self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2,"effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
