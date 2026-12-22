@@ -130,6 +130,21 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "INVALID_TYPE_VOLUME"))
 
+    def test_nonnumeric_quote_value_is_invalid_without_crashing_batch(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-19", "not-a-price", 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261219", "20261219"
+        )
+        self.assertEqual(count, 1)
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "NON_NUMERIC_OPEN"))
+
     def test_missing_ohlc_is_persisted_as_invalid_observation(self) -> None:
         record = QuoteIngestionRecord(
             "510720", "2026-12-16", 1.001, None, 1.000, 1.002, 1000.0, 1002.0
