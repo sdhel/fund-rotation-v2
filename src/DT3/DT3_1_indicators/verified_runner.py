@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date
 from typing import Mapping
 
-from .core import OHLCBar
+from src.DT1.DT1_3_quote_audit import SOURCE_ID\nfrom .core import OHLCBar
 from .repository import IndicatorObservation, IndicatorRun
 from .runner import FormalTechnicalConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked
 
@@ -36,7 +36,7 @@ def _verified_source_ref(
     audits = conn.execute(
         """SELECT r.source_record_ref,r.source_row_json,r.ingestion_validation,
                   r.indicator_quality_status,r.indicator_quality_reason,
-                  b.ingestion_status
+                  b.source_id,b.ingestion_status
            FROM quote_ingestion_records r
            JOIN quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.code=? AND r.trade_date=?
@@ -48,8 +48,10 @@ def _verified_source_ref(
 
     refs: set[str] = set()
     normalized_rows: set[str] = set()
-    for ref, row_json, ingestion, quality, reason, batch_status in audits:
+    for ref, row_json, ingestion, quality, reason, source_id, batch_status in audits:
         if ingestion != "PASS" or quality != "VALID" or reason is not None:
+            return None
+        if source_id != SOURCE_ID:
             return None
         if batch_status not in {"SUCCESS", "PARTIAL"}:
             return None
