@@ -490,6 +490,13 @@ def dividend_adjusted_prices(
             raise ValueError("same-day share-change ordering is unverified")
 
     eligible_divs = [e for e in dividends if e.announcement_date <= as_of and e.ex_date <= as_of]
+    # A same-day cash distribution and share-unit change can depend on the
+    # legal order and the per-unit share basis. Do not assume the factors
+    # commute merely because both can be represented as multipliers.
+    share_dates = {event.effective_date for event in eligible_shares}
+    dividend_dates = {event.ex_date for event in eligible_divs}
+    if share_dates & dividend_dates:
+        raise ValueError("same-day cash dividend/share change ordering and share basis are unverified")
     for e in eligible_divs:
         _finite(e.cash_per_unit, "cash_per_unit")
         if e.cash_per_unit <= 0 or not e.source_verified:
