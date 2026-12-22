@@ -286,7 +286,7 @@ def _quality(record: IndexQuoteRecord) -> tuple[str, str | None]:
         if value is None:
             return "INVALID", f"MISSING_{name.upper()}"
         if isinstance(value, bool):
-            return "INVALID", f"NON_NUMERIC_{name.upper()}"
+            return "INVALID", f"INVALID_TYPE_{name.upper()}"
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError):
