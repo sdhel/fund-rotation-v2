@@ -16,7 +16,8 @@ from typing import TypedDict, cast
 
 import pandas as pd  # pyright: ignore[reportMissingTypeStubs]
 
-from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, calculate_one, load_quote_history
+from src.DT3.calculate_indicators import INDICATOR_NAMES, IndicatorRecord, load_quote_history
+from src.DT3.intraday_indicator_adapter import calculate_simulated_one
 from src.DT3.calculate_intraday_indicators import IntradaySnapshot, build_simulated_quotes
 from src.DT0.dt0_1_db import DB_PATH
 from src.DT1.fetch_realtime_quotes import RealtimeQuote, fetch_realtime_quotes, load_etf_codes
@@ -127,7 +128,7 @@ def calculate_scenario(
     simulated_quotes: pd.DataFrame = build_simulated_quotes(
         code, history, snapshot, trade_date
     )
-    records: list[IndicatorRecord] = calculate_one(code, simulated_quotes)
+    records: list[IndicatorRecord] = calculate_simulated_one(code, simulated_quotes, trade_date)
     values: IndicatorValues = {
         name: value
         for _, record_date, name, value in records
@@ -170,7 +171,7 @@ def run_tests() -> int:
             + "-"
             + next(iter(trade_dates))[6:8]
         )
-        histories: dict[str, pd.DataFrame] = load_quote_history()
+        histories: dict[str, pd.DataFrame] = load_quote_history(include_invalid_rows=True)
         if set(codes) - set(histories):
             raise RuntimeError(
                 f"正式历史行情缺失：{sorted(set(codes) - set(histories))}"
