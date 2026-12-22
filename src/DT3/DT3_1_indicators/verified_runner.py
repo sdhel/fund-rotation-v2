@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 from datetime import date
 from typing import Mapping
 
-from src.DT1.DT1_3_quote_audit import SOURCE_ID\nfrom .core import OHLCBar
+from src.DT1.DT1_3_quote_audit import SOURCE_ID
+from .core import OHLCBar
 from .repository import IndicatorObservation, IndicatorRun
 from .runner import FormalTechnicalConfig, TechnicalInput, _calculate_etf_technical_batch_unchecked
 
