@@ -90,6 +90,20 @@ class IndexQuoteAuditTests(unittest.TestCase):
             "SELECT trade_date,high,quality_status,quality_reason FROM daily_index_quotes"
         ).fetchone(), ("2026-12-16", None, "INVALID", "MISSING_HIGH"))
 
+    def test_boolean_index_price_is_saved_as_invalid_observation(self) -> None:
+        bad = IndexQuoteRecord(
+            "000300", "2026-12-16", True, 102.0, 99.0, 101.0, "{}",
+        )
+        batch, count = self.save([bad])
+        self.assertEqual(count, 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT open,quality_status,quality_reason FROM daily_index_quotes"
+        ).fetchone(), (1.0, "INVALID", "INVALID_TYPE_OPEN"))
+        self.assertEqual(self.conn.execute(
+            "SELECT quality_status,quality_reason FROM index_quote_ingestion_records WHERE batch_id=?",
+            (batch,),
+        ).fetchone(), ("INVALID", "INVALID_TYPE_OPEN"))
+
     def test_duplicate_date_in_batch_fails_before_any_write(self) -> None:
         with self.assertRaises(ValueError):
             self.save([self.record(), self.record()])
