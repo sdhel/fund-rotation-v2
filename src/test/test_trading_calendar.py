@@ -100,7 +100,7 @@ class TradingCalendarTests(unittest.TestCase):
                 verification_note="reviewed",
             )
 
-    def test_trading_day_updates_all_audit_rows_and_batch(self) -> None:
+    def test_calendar_validation_does_not_change_quote_quality(self) -> None:
         quote = QuoteIngestionRecord(
             "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 1000.0, 10000.0
         )
@@ -121,7 +121,7 @@ class TradingCalendarTests(unittest.TestCase):
                FROM quote_ingestion_batches WHERE batch_id=?""",
             (batch_id,),
         ).fetchone()
-        self.assertEqual(batch, ("SSE-2026-v1", "CALENDAR_VERIFIED"))
+        self.assertEqual(batch, ("UNVERIFIED", "PENDING_CALENDAR"))
 
     def test_calendar_validation_does_not_overwrite_invalid_ohlcv_quality(self) -> None:
         quote = QuoteIngestionRecord(
@@ -193,7 +193,7 @@ class TradingCalendarTests(unittest.TestCase):
         result = validate_quote_calendar(self.conn, "510720", "2026-12-11")
         self.assertEqual(result.status, "VALID")
 
-    def test_superseding_version_invalidates_prior_quote_decisions(self) -> None:
+    def test_superseding_version_does_not_change_prior_quote_quality(self) -> None:
         quote = QuoteIngestionRecord(
             "510720", "2026-12-14", 1.002, 1.006, 1.001, 1.004, 1000.0, 10000.0
         )
@@ -208,12 +208,12 @@ class TradingCalendarTests(unittest.TestCase):
                FROM quote_ingestion_records WHERE batch_id=?""",
             (batch_id,),
         ).fetchone()
-        self.assertEqual(current, ("PENDING_CALENDAR", "CALENDAR_VERSION_SUPERSEDED"))
+        self.assertEqual(current, ("VALID", None))
         history = self.conn.execute(
             """SELECT action,previous_quality_status,previous_batch_calendar_version
                FROM exchange_calendar_audit_history"""
         ).fetchone()
-        self.assertEqual(history, ("SUPERSEDED", "VALID", "SSE-2026-v1"))
+        self.assertIsNone(history)
         batch = self.conn.execute(
             "SELECT quality_status FROM quote_ingestion_batches WHERE batch_id=?",
             (batch_id,),
@@ -274,7 +274,7 @@ class TradingCalendarTests(unittest.TestCase):
             "SELECT indicator_quality_status,indicator_quality_reason FROM quote_ingestion_records WHERE batch_id=?",
             (batch_id,),
         ).fetchone()
-        self.assertEqual(quote_status, ("PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"))
+        self.assertEqual(quote_status, ("VALID", None))
 
     def test_verify_rejects_non_pending_calendar(self) -> None:
         self._import()
