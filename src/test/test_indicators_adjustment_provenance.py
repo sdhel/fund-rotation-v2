@@ -4,7 +4,7 @@ import hashlib
 import sqlite3
 import unittest
 
-from src.DT3.DT3_1_indicators.adjustment_provenance import (
+from src.DT1.DT1_3_quote_audit import QuoteIngestionRecord, initialize_quote_audit_schema, save_quote_ingestion_batch\nfrom src.DT3.DT3_1_indicators.adjustment_provenance import (
     has_complete_adjustment_coverage,
     initialize_adjustment_provenance_schema,
     save_adjustment_coverage,
@@ -18,6 +18,15 @@ from src.DT3.DT3_1_indicators.adjustment_provenance import (
 class AdjustmentProvenanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.conn = sqlite3.connect(":memory:")
+        self.conn.execute(
+            """CREATE TABLE daily_quotes (
+                code TEXT NOT NULL, trade_date TEXT NOT NULL,
+                open REAL, high REAL, low REAL, close REAL,
+                volume REAL, amount REAL,
+                PRIMARY KEY (code, trade_date)
+            )"""
+        )
+        initialize_quote_audit_schema(self.conn)
         initialize_adjustment_provenance_schema(self.conn)
 
     def tearDown(self) -> None:
@@ -91,6 +100,19 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         ))
 
 
+
+    def save_previous_close_quote(self) -> str:
+        record = QuoteIngestionRecord(
+            "510720", "2026-05-29", 1.0, 1.01, 0.99, 1.0, 1000.0, 1000.0
+        )
+        batch_id, _ = save_quote_ingestion_batch(
+            self.conn, [record], "20260529", "20260529"
+        )
+        return str(self.conn.execute(
+            "SELECT source_record_ref FROM quote_ingestion_records WHERE batch_id=?",
+            (batch_id,),
+        ).fetchone()[0])
+
     def save_snapshot(self, snapshot_id: str, event_type: str, event_id: str, payload: str) -> None:
         save_event_source_snapshot(
             self.conn, source_snapshot_id=snapshot_id, code="510720",
@@ -108,7 +130,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             source_snapshot_id="cash-snap", event_date="2026-06-01",
             announcement_date="2026-05-20", raw_value=0.01,
             share_basis="per_current_unit", share_basis_field="basis",
-            previous_close=1.0, previous_close_ref="quotes:510720:2026-05-29",
+            previous_close=1.0, previous_close_ref=self.save_previous_close_quote(),
             raw_value_field="cash", event_date_field="ex_date",
             announcement_date_field="announcement_date",
             created_at="2026-12-22T10:01:00+08:00",
@@ -188,6 +210,22 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 created_at="2026-12-22T10:01:00+08:00",
             )
 
+
+
+    def test_previous_close_reference_requires_latest_audited_quote(self) -> None:
+        ref = self.save_previous_close_quote()
+        self.assertTrue(verify_previous_close_reference(
+            self.conn, code="510720", event_date="2026-06-01",
+            previous_close=1.0, previous_close_ref=ref,
+        ))
+        self.assertFalse(verify_previous_close_reference(
+            self.conn, code="510720", event_date="2026-06-01",
+            previous_close=1.0, previous_close_ref="quotes:510720:2026-05-29",
+        ))
+        self.assertFalse(verify_previous_close_reference(
+            self.conn, code="510720", event_date="2026-06-01",
+            previous_close=1.01, previous_close_ref=ref,
+        ))
 
     def test_independent_calculation_verification_accepts_valid_cash_and_share_events(self) -> None:
         self.save_snapshot("verify-cash-snap", "CASH_DIVIDEND", "verify-cash", '{"cash":0.01,"ex_date":"2026-06-01","announcement_date":"2026-05-20","basis":"per_current_unit"}')
