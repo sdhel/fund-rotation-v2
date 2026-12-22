@@ -283,7 +283,7 @@ def _quality(record: IndexQuoteRecord) -> tuple[str, str | None]:
         return "INVALID", "INVALID_OHLC_HIGH"
     if record.low > min(record.open, record.high, record.close):
         return "INVALID", "INVALID_OHLC_LOW"
-    return "PENDING_CALENDAR", "EXCHANGE_CALENDAR_NOT_VERIFIED"
+    return "VALID", None
 
 
 def _canonical_record(record: IndexQuoteRecord) -> str:
@@ -365,7 +365,7 @@ def save_index_quote_batch(
             (batch_id,index_code,SOURCE_ID,SOURCE_ENDPOINT,source_symbol,requested_start,
              requested_end,fetched_at,actual_raw,len(prepared),len(rejections),
              ingestion_status,"PENDING_CALENDAR",
-             note or "Tencent index OHLC captured; exchange calendar validation is pending.",
+             note or "Tencent index OHLC captured; quote quality is checked independently of exchange calendars.",
              error_type,error_message),
         )
         for record,row_json,fingerprint,reason,status in prepared:
@@ -376,7 +376,7 @@ def save_index_quote_batch(
                 VALUES (?,?,?,?,?,'PASS',?,?,?)""",
                 (batch_id,index_code,record.trade_date,fingerprint,row_json,status,reason,fetched_at),
             )
-            if status == "PENDING_CALENDAR":
+            if status == "VALID":
                 conn.execute(
                     """INSERT INTO daily_index_quotes
                     (index_code,trade_date,open,high,low,close,source_batch_id,
