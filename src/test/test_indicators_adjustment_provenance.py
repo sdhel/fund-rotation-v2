@@ -221,7 +221,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         ))
         self.assertFalse(verify_previous_close_reference(
             self.conn, code="510720", event_date="2026-06-01",
-            previous_close=1.0, previous_close_ref="quotes:510720:2026-05-29",
+            previous_close=1.0, previous_close_ref=self.save_previous_close_quote(),
         ))
         self.assertFalse(verify_previous_close_reference(
             self.conn, code="510720", event_date="2026-06-01",
@@ -236,7 +236,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             source_snapshot_id="verify-cash-snap", event_date="2026-06-01",
             announcement_date="2026-05-20", raw_value=0.01,
             share_basis="per_current_unit", share_basis_field="basis",
-            previous_close=1.0, previous_close_ref="quotes:510720:2026-05-29",
+            previous_close=1.0, previous_close_ref=self.save_previous_close_quote(),
             raw_value_field="cash", event_date_field="ex_date",
             announcement_date_field="announcement_date",
             created_at="2026-12-22T10:01:00+08:00",
