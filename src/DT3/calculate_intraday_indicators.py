@@ -186,6 +186,7 @@ def build_simulated_quotes(
         "close": snapshot["latest_price"],
         "volume": snapshot["volume_hands"],
         "amount": snapshot["amount_yuan"],
+        "source_ok": True,
     }
     return pd.concat(
         [historical, pd.DataFrame([simulated_row])],
