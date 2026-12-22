@@ -101,6 +101,35 @@ class QuoteAuditTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(audit, ("INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"))
 
+    def test_boolean_quote_values_are_invalid(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-17", True, 1.003, 1.000, 1.002, 1000.0, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261217", "20261217"
+        )
+        self.assertEqual(count, 1)
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "INVALID_TYPE_OPEN"))
+
+    def test_boolean_volume_is_invalid(self) -> None:
+        record = QuoteIngestionRecord(
+            "510720", "2026-12-18", 1.001, 1.003, 1.000, 1.002, True, 1002.0
+        )
+        batch_id, count = save_quote_ingestion_batch(
+            self.conn, [record], "20261218", "20261218"
+        )
+        audit = self.conn.execute(
+            """SELECT indicator_quality_status, indicator_quality_reason
+               FROM quote_ingestion_records WHERE batch_id=?""",
+            (batch_id,),
+        ).fetchone()
+        self.assertEqual(audit, ("INVALID", "INVALID_TYPE_VOLUME"))
+
     def test_missing_ohlc_is_persisted_as_invalid_observation(self) -> None:
         record = QuoteIngestionRecord(
             "510720", "2026-12-16", 1.001, None, 1.000, 1.002, 1000.0, 1002.0
