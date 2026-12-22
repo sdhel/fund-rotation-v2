@@ -495,3 +495,113 @@ def has_complete_adjustment_coverage(
             if isinstance(payload,dict) and payload:
                 return True
     return False
+
+
+def load_verified_adjustment_events(
+    conn: sqlite3.Connection, *, code: str, required_start: str,
+    as_of_date: str, dividend_source_id: str, share_change_source_id: str,
+):
+    """Load only fully audited corporate actions for a bounded historical window.
+
+    Both event classes must have COMPLETE coverage. Every event knowable as of
+    the requested date is independently recalculated before it is returned.
+    Future announcements are excluded to prevent look-ahead bias. Same-day
+    multiple share changes are blocked because the persisted schema does not
+    yet retain an independently verified sequence/basis chain.
+    """
+    from .core import DividendEvent, ShareChangeEvent
+
+    _valid_date(required_start, "required_start")
+    _valid_date(as_of_date, "as_of_date")
+    if required_start > as_of_date:
+        raise ValueError("required_start must not be after as_of_date")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("code is required")
+    if not isinstance(dividend_source_id, str) or not dividend_source_id.strip():
+        raise ValueError("dividend_source_id is required")
+    if not isinstance(share_change_source_id, str) or not share_change_source_id.strip():
+        raise ValueError("share_change_source_id is required")
+
+    for event_type, source_id in (
+        ("CASH_DIVIDEND", dividend_source_id),
+        ("SHARE_CHANGE", share_change_source_id),
+    ):
+        if not has_complete_adjustment_coverage(
+            conn, code=code, event_type=event_type, source_id=source_id,
+            required_start=required_start, required_end=as_of_date,
+        ):
+            raise ValueError(
+                f"{event_type} history coverage is incomplete for {code}"
+            )
+        conflicts = find_adjustment_event_conflicts(
+            conn, code=code, event_type=event_type,
+        )
+        if conflicts:
+            raise ValueError(
+                f"{event_type} event conflicts block adjustment: {','.join(conflicts)}"
+            )
+
+    rows = conn.execute(
+        """SELECT verified_event_id,event_type,event_id,event_date,
+                  announcement_date,normalized_value,share_basis,
+                  adjustment_factor,calculation_sha256
+           FROM indicator_adjustment_verified_events
+           WHERE code=? AND event_date>=? AND event_date<=?
+             AND announcement_date<=?
+           ORDER BY event_date,event_type,event_id,verified_event_id""",
+        (code, required_start, as_of_date, as_of_date),
+    ).fetchall()
+
+    dividends_by_id: dict[str, tuple[object, ...]] = {}
+    shares_by_id: dict[str, tuple[object, ...]] = {}
+    for row in rows:
+        (
+            verified_id,event_type,event_id,event_date,announcement_date,
+            normalized_value,share_basis,adjustment_factor,calculation_hash,
+        ) = row
+        if not verify_adjustment_calculation(conn, verified_event_id=str(verified_id)):
+            raise ValueError(
+                f"independent adjustment calculation verification failed: {verified_id}"
+            )
+        identity = (
+            event_date, announcement_date, normalized_value, share_basis,
+            adjustment_factor, calculation_hash,
+        )
+        target = dividends_by_id if event_type == "CASH_DIVIDEND" else shares_by_id
+        existing = target.get(str(event_id))
+        if existing is not None and existing != identity:
+            raise ValueError(f"duplicate event identity has inconsistent values: {event_id}")
+        target[str(event_id)] = identity
+
+    dividends = [
+        DividendEvent(
+            ex_date=date.fromisoformat(str(values[0])),
+            cash_per_unit=float(values[2]),
+            announcement_date=date.fromisoformat(str(values[1])),
+            source_verified=True,
+            share_basis=str(values[3]),
+        )
+        for values in dividends_by_id.values()
+    ]
+    shares = [
+        ShareChangeEvent(
+            effective_date=date.fromisoformat(str(values[0])),
+            k=float(values[2]),
+            announcement_date=date.fromisoformat(str(values[1])),
+            source_verified=True,
+        )
+        for values in shares_by_id.values()
+    ]
+
+    share_dates: set[date] = set()
+    for event in shares:
+        if event.effective_date in share_dates:
+            raise ValueError(
+                "multiple same-day share changes lack a persisted verified sequence"
+            )
+        share_dates.add(event.effective_date)
+
+    return (
+        sorted(dividends, key=lambda event: event.ex_date),
+        sorted(shares, key=lambda event: event.effective_date),
+    )
