@@ -119,6 +119,8 @@ def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
     for name, value in prices.items():
         if value is None:
             return "INVALID", f"MISSING_{name.upper()}"
+        if isinstance(value, bool):
+            return "INVALID", f"INVALID_TYPE_{name.upper()}"
         if not math.isfinite(value):
             return "INVALID", f"NON_FINITE_{name.upper()}"
         if value <= 0:
@@ -132,6 +134,8 @@ def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
     for name, value in (("volume", record.volume), ("amount", record.amount)):
         if value is None:
             return "INVALID", f"MISSING_{name.upper()}"
+        if isinstance(value, bool):
+            return "INVALID", f"INVALID_TYPE_{name.upper()}"
         if not math.isfinite(value):
             return "INVALID", f"NON_FINITE_{name.upper()}"
         if value < 0:
