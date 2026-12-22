@@ -542,13 +542,15 @@ def load_verified_adjustment_events(
             )
 
     rows = conn.execute(
-        """SELECT verified_event_id,event_type,event_id,event_date,
-                  announcement_date,normalized_value,share_basis,
-                  adjustment_factor,calculation_sha256
-           FROM indicator_adjustment_verified_events
-           WHERE code=? AND event_date>=? AND event_date<=?
-             AND announcement_date<=?
-           ORDER BY event_date,event_type,event_id,verified_event_id""",
+        """SELECT e.verified_event_id,e.event_type,e.event_id,e.event_date,
+                  e.announcement_date,e.normalized_value,e.share_basis,
+                  e.adjustment_factor,e.calculation_sha256,s.source_id
+           FROM indicator_adjustment_verified_events e
+           JOIN indicator_adjustment_event_sources s
+             ON s.source_snapshot_id=e.source_snapshot_id
+           WHERE e.code=? AND e.event_date>=? AND e.event_date<=?
+             AND e.announcement_date<=?
+           ORDER BY e.event_date,e.event_type,e.event_id,e.verified_event_id""",
         (code, required_start, as_of_date, as_of_date),
     ).fetchall()
 
@@ -558,7 +560,17 @@ def load_verified_adjustment_events(
         (
             verified_id,event_type,event_id,event_date,announcement_date,
             normalized_value,share_basis,adjustment_factor,calculation_hash,
+            source_id,
         ) = row
+        expected_source = (
+            dividend_source_id if event_type == "CASH_DIVIDEND"
+            else share_change_source_id if event_type == "SHARE_CHANGE"
+            else None
+        )
+        if expected_source is None or source_id != expected_source:
+            raise ValueError(
+                f"{event_type} event source does not match the covered source: {event_id}"
+            )
         if not verify_adjustment_calculation(conn, verified_event_id=str(verified_id)):
             raise ValueError(
                 f"independent adjustment calculation verification failed: {verified_id}"
