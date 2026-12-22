@@ -186,6 +186,43 @@ def initialize_adjustment_provenance_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(VERIFIED_EVENT_SCHEMA)
 
 
+
+def verify_previous_close_reference(
+    conn: sqlite3.Connection, *, code: str, event_date: str,
+    previous_close: float, previous_close_ref: str,
+) -> bool:
+    """Verify that a dividend's previous close is the latest prior audited ETF bar."""
+    try:
+        _valid_date(event_date,"event_date")
+        if not isinstance(code,str) or not code.strip():
+            return False
+        if isinstance(previous_close,bool) or not isinstance(previous_close,(int,float)):
+            return False
+        close=float(previous_close)
+        if not math.isfinite(close) or close <= 0:
+            return False
+        row=conn.execute(
+            """SELECT code,trade_date,open,high,low,close,volume,amount
+               FROM daily_quotes
+               WHERE code=? AND trade_date<?
+               ORDER BY trade_date DESC LIMIT 1""",
+            (code,event_date),
+        ).fetchone()
+        if row is None:
+            return False
+        # Reuse the same source/audit consistency gate as the formal ETF runner.
+        from .verified_runner import _verified_source_ref
+        verified_ref=_verified_source_ref(conn,code,str(row[1]),tuple(row))
+        if verified_ref is None or verified_ref != previous_close_ref:
+            return False
+        quote_close=row[5]
+        if isinstance(quote_close,bool) or not isinstance(quote_close,(int,float)):
+            return False
+        quote_close=float(quote_close)
+        return math.isfinite(quote_close) and quote_close == close
+    except (sqlite3.Error,TypeError,ValueError,OverflowError):
+        return False
+
 def save_verified_adjustment_event(
     conn: sqlite3.Connection, *, verified_event_id: str, code: str,
     event_type: EventType, event_id: str, source_snapshot_id: str,
@@ -250,6 +287,11 @@ def save_verified_adjustment_event(
         close = float(previous_close)
         if not math.isfinite(close) or close <= raw:
             raise ValueError("previous_close must be finite and exceed cash per unit")
+        if not verify_previous_close_reference(
+            conn, code=code, event_date=event_date, previous_close=close,
+            previous_close_ref=previous_close_ref,
+        ):
+            raise ValueError("previous_close reference does not match the latest audited prior quote")
         factor = (close - raw) / close
         inputs = {
             "previous_close": close, "cash_per_unit": raw,
