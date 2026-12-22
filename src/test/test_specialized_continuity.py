@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, macd
+from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, macd, rsi
 from src.DT3.DT3_1_indicators.specialized import (
     average_amount_exchange_sessions,
     macd_exchange_sessions,
@@ -63,6 +63,23 @@ class SpecializedContinuityTests(unittest.TestCase):
         self.assertEqual(out[2].status, "INSUFFICIENT")
         self.assertEqual(out[3].status, "INSUFFICIENT")
         self.assertEqual(out[4].status, "VALID")
+
+    def test_rsi_treats_boolean_and_nonnumeric_closes_as_breaks(self) -> None:
+        boolean_out = rsi(
+            [10.0, 11.0, True, 13.0, 14.0, 15.0],
+            1, "SMA", "ROLLING_WINDOW",
+        )
+        self.assertEqual(boolean_out[2].status, "INSUFFICIENT")
+        self.assertEqual(boolean_out[3].status, "INSUFFICIENT")
+        self.assertEqual(boolean_out[4].status, "VALID")
+
+        malformed_out = rsi(
+            [10.0, 11.0, "bad", 13.0, 14.0, 15.0],
+            1, "SMA", "ROLLING_WINDOW",
+        )
+        self.assertEqual(malformed_out[2].status, "INSUFFICIENT")
+        self.assertEqual(malformed_out[3].status, "INSUFFICIENT")
+        self.assertEqual(malformed_out[4].status, "VALID")
 
 
 if __name__ == "__main__":
