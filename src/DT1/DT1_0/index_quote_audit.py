@@ -19,10 +19,10 @@ INGESTION_STATUSES = {"SUCCESS", "EMPTY", "PARTIAL", "FAILED"}
 class IndexQuoteRecord:
     index_code: str
     trade_date: str
-    open: float
-    high: float
-    low: float
-    close: float
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
     source_row_json: str
 
 
@@ -73,10 +73,10 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS daily_index_quotes (
             index_code TEXT NOT NULL REFERENCES index_master(index_code),
             trade_date TEXT NOT NULL,
-            open REAL NOT NULL,
-            high REAL NOT NULL,
-            low REAL NOT NULL,
-            close REAL NOT NULL,
+            open REAL,
+            high REAL,
+            low REAL,
+            close REAL,
             source_batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
             source_record_ref TEXT NOT NULL,
             quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID')),
@@ -138,14 +138,21 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
-    """Allow VALID as a calendar-approved quality state without losing audit rows."""
+    """Allow VALID/INVALID quote rows, including missing OHLC values, without data loss."""
     table_sql = {
         str(row[0]): str(row[1] or "")
         for row in conn.execute(
             "SELECT name,sql FROM sqlite_master WHERE type='table'"
         ).fetchall()
     }
-    needs_quotes = "'VALID'" not in table_sql.get("daily_index_quotes", "")
+    quote_columns = {
+        str(row[1]): int(row[3])
+        for row in conn.execute("PRAGMA table_info(daily_index_quotes)").fetchall()
+    }
+    needs_quotes = (
+        "'VALID'" not in table_sql.get("daily_index_quotes", "")
+        or any(quote_columns.get(name, 0) for name in ("open", "high", "low", "close"))
+    )
     needs_records = "'VALID'" not in table_sql.get("index_quote_ingestion_records", "")
     if not needs_quotes and not needs_records:
         return
@@ -167,10 +174,10 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
                 CREATE TABLE daily_index_quotes_new (
                     index_code TEXT NOT NULL REFERENCES index_master(index_code),
                     trade_date TEXT NOT NULL,
-                    open REAL NOT NULL,
-                    high REAL NOT NULL,
-                    low REAL NOT NULL,
-                    close REAL NOT NULL,
+                    open REAL,
+                    high REAL,
+                    low REAL,
+                    close REAL,
                     source_batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
                     source_record_ref TEXT NOT NULL,
                     quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID','VALID')),
@@ -274,14 +281,24 @@ def upsert_index_master(
 def _quality(record: IndexQuoteRecord) -> tuple[str, str | None]:
     values = {"open": record.open, "high": record.high,
               "low": record.low, "close": record.close}
+    normalized: dict[str, float] = {}
     for name, value in values.items():
-        if not math.isfinite(value):
+        if value is None:
+            return "INVALID", f"MISSING_{name.upper()}"
+        if isinstance(value, bool):
+            return "INVALID", f"NON_NUMERIC_{name.upper()}"
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return "INVALID", f"NON_NUMERIC_{name.upper()}"
+        if not math.isfinite(number):
             return "INVALID", f"NON_FINITE_{name.upper()}"
-        if value <= 0:
+        if number <= 0:
             return "INVALID", f"NON_POSITIVE_{name.upper()}"
-    if record.high < max(record.open, record.low, record.close):
+        normalized[name] = number
+    if normalized["high"] < max(normalized["open"], normalized["low"], normalized["close"]):
         return "INVALID", "INVALID_OHLC_HIGH"
-    if record.low > min(record.open, record.high, record.close):
+    if normalized["low"] > min(normalized["open"], normalized["high"], normalized["close"]):
         return "INVALID", "INVALID_OHLC_LOW"
     return "VALID", None
 
@@ -338,7 +355,11 @@ def save_index_quote_batch(
             (index_code, record.trade_date),
         ).fetchone()
         values = (record.open, record.high, record.low, record.close)
-        if existing is not None and any(float(a) != float(b) for a,b in zip(existing, values)):
+        if existing is not None and any(
+            (a is None) != (b is None)
+            or (a is not None and b is not None and float(a) != float(b))
+            for a, b in zip(existing, values)
+        ):
             status, reason = "INVALID", "SOURCE_DATA_CONFLICT_REQUIRES_REVIEW"
         prepared.append((record, row_json, fingerprint, reason, status))
 
@@ -376,8 +397,7 @@ def save_index_quote_batch(
                 VALUES (?,?,?,?,?,'PASS',?,?,?)""",
                 (batch_id,index_code,record.trade_date,fingerprint,row_json,status,reason,fetched_at),
             )
-            if status == "VALID":
-                conn.execute(
+            conn.execute(
                     """INSERT INTO daily_index_quotes
                     (index_code,trade_date,open,high,low,close,source_batch_id,
                      source_record_ref,quality_status,quality_reason,created_at)
@@ -386,7 +406,7 @@ def save_index_quote_batch(
                     (index_code,record.trade_date,record.open,record.high,record.low,
                      record.close,batch_id,fingerprint,status,reason,fetched_at),
                 )
-                saved_count += 1
+            saved_count += 1
         if rejections:
             conn.executemany(
                 """INSERT INTO index_quote_ingestion_rejections
