@@ -111,6 +111,17 @@ def initialize_quote_audit_schema(conn: sqlite3.Connection) -> None:
             )
 
 
+def _same_number(left: object, right: object) -> bool:
+    if left is None or right is None:
+        return left is None and right is None
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    try:
+        return math.isfinite(float(left)) and math.isfinite(float(right)) and float(left) == float(right)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _quality_decision(record: QuoteIngestionRecord) -> tuple[str, str | None]:
     prices = {
         "open": record.open, "high": record.high,
@@ -221,8 +232,7 @@ def save_quote_ingestion_batch(
             record.volume, record.amount,
         )
         if existing is not None and any(
-            (left is None) != (right is None)
-            or (left is not None and right is not None and float(left) != float(right))
+            not _same_number(left, right)
             for left, right in zip(existing, incoming_values)
         ):
             quality_status = "INVALID"
