@@ -296,7 +296,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
         )
         self.assertFalse(verify_adjustment_calculation(self.conn, verified_event_id="verify-tamper-event"))
 
-    def test_duplicate_event_with_different_source_hash_is_conflict(self) -> None:
+    def test_duplicate_event_with_different_source_hash_but_same_business_values_is_not_conflict(self) -> None:
         self.save_snapshot("share-snap-a", "SHARE_CHANGE", "share-dup", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         self.save_snapshot("share-snap-b", "SHARE_CHANGE", "share-dup", '{"k":2.0,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
         for verified_id, snapshot in (("v-a", "share-snap-a"), ("v-b", "share-snap-b")):
@@ -308,11 +308,40 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 raw_value_field="k", event_date_field="effective_date",
                 announcement_date_field="announcement_date",
                 share_basis_before="units-v1", share_basis_after="units-v2",
-            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
-            created_at="2026-12-22T10:01:00+08:00",
+                share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+                created_at="2026-12-22T10:01:00+08:00",
             )
         self.assertEqual(
-            find_adjustment_event_conflicts(self.conn, code="510720", event_type="SHARE_CHANGE"),
+            find_adjustment_event_conflicts(
+                self.conn, code="510720", event_type="SHARE_CHANGE",
+                source_id="fund-manager",
+            ),
+            [],
+        )
+
+    def test_duplicate_event_with_different_business_values_is_conflict(self) -> None:
+        self.save_snapshot("share-conflict-a", "SHARE_CHANGE", "share-dup", '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        self.save_snapshot("share-conflict-b", "SHARE_CHANGE", "share-dup", '{"k":3,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}')
+        for verified_id, snapshot, value in (
+            ("v-conflict-a", "share-conflict-a", 2.0),
+            ("v-conflict-b", "share-conflict-b", 3.0),
+        ):
+            save_verified_adjustment_event(
+                self.conn, verified_event_id=verified_id, code="510720",
+                event_type="SHARE_CHANGE", event_id="share-dup",
+                source_snapshot_id=snapshot, event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=value,
+                raw_value_field="k", event_date_field="effective_date",
+                announcement_date_field="announcement_date",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+                share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+        self.assertEqual(
+            find_adjustment_event_conflicts(
+                self.conn, code="510720", event_type="SHARE_CHANGE",
+                source_id="fund-manager",
+            ),
             ["share-dup"],
         )
 
@@ -528,7 +557,7 @@ class AdjustmentProvenanceTests(unittest.TestCase):
                 share_change_source_id="fund-manager",
             )
 
-    def test_verified_event_loader_rejects_event_from_uncovered_source(self) -> None:
+    def test_verified_event_loader_ignores_non_formal_source_events(self) -> None:
         self.save_complete_coverage("CASH_DIVIDEND")
         self.save_complete_coverage("SHARE_CHANGE")
         payload = '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
@@ -550,7 +579,91 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             share_basis_before_field="basis_before", share_basis_after_field="basis_after",
             created_at="2026-12-22T10:01:00+08:00",
         )
-        with self.assertRaisesRegex(ValueError, "source does not match"):
+        dividends, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(dividends, [])
+        self.assertEqual(shares, [])
+
+    def test_conflicts_in_non_formal_source_do_not_block_formal_source(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        formal_payload = '{"k":2,"basis_before":"units-v1","basis_after":"units-v2","effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+        self.save_snapshot("formal-share-snap", "SHARE_CHANGE", "share-event", formal_payload)
+        save_verified_adjustment_event(
+            self.conn, verified_event_id="formal-share-event", code="510720",
+            event_type="SHARE_CHANGE", event_id="share-event",
+            source_snapshot_id="formal-share-snap", event_date="2026-06-01",
+            announcement_date="2026-05-20", raw_value=2.0,
+            raw_value_field="k", event_date_field="effective_date",
+            announcement_date_field="announcement_date",
+            share_basis_before="units-v1", share_basis_after="units-v2",
+            share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+            created_at="2026-12-22T10:01:00+08:00",
+        )
+        for snapshot_id, verified_id, value in (
+            ("candidate-a", "candidate-a-event", 2.0),
+            ("candidate-b", "candidate-b-event", 3.0),
+        ):
+            candidate_payload = (
+                '{"k":' + str(value) +
+                ',"basis_before":"units-v1","basis_after":"units-v2",'
+                '"effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+            )
+            save_event_source_snapshot(
+                self.conn, source_snapshot_id=snapshot_id, code="510720",
+                event_type="SHARE_CHANGE", event_id="share-event",
+                source_id="other-provider", source_document_id="notice-" + snapshot_id,
+                raw_payload=candidate_payload, source_sha256=self.digest(candidate_payload),
+                captured_at="2026-12-22T10:00:00+08:00",
+            )
+            save_verified_adjustment_event(
+                self.conn, verified_event_id=verified_id, code="510720",
+                event_type="SHARE_CHANGE", event_id="share-event",
+                source_snapshot_id=snapshot_id, event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=value,
+                raw_value_field="k", event_date_field="effective_date",
+                announcement_date_field="announcement_date",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+                share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+        dividends, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(dividends, [])
+        self.assertEqual(len(shares), 1)
+        self.assertEqual(shares[0].k, 2.0)
+
+    def test_formal_source_internal_conflict_blocks_loading(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        for snapshot_id, verified_id, value in (
+            ("formal-conflict-a", "formal-conflict-a-event", 2.0),
+            ("formal-conflict-b", "formal-conflict-b-event", 3.0),
+        ):
+            payload = (
+                '{"k":' + str(value) +
+                ',"basis_before":"units-v1","basis_after":"units-v2",'
+                '"effective_date":"2026-06-01","announcement_date":"2026-05-20"}'
+            )
+            self.save_snapshot(snapshot_id, "SHARE_CHANGE", "formal-conflict", payload)
+            save_verified_adjustment_event(
+                self.conn, verified_event_id=verified_id, code="510720",
+                event_type="SHARE_CHANGE", event_id="formal-conflict",
+                source_snapshot_id=snapshot_id, event_date="2026-06-01",
+                announcement_date="2026-05-20", raw_value=value,
+                raw_value_field="k", event_date_field="effective_date",
+                announcement_date_field="announcement_date",
+                share_basis_before="units-v1", share_basis_after="units-v2",
+                share_basis_before_field="basis_before", share_basis_after_field="basis_after",
+                created_at="2026-12-22T10:01:00+08:00",
+            )
+        with self.assertRaisesRegex(ValueError, "event conflicts block adjustment"):
             load_verified_adjustment_events(
                 self.conn, code="510720", required_start="2020-01-01",
                 as_of_date="2026-12-22", dividend_source_id="fund-manager",
