@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from src.DT3.DT3_1_indicators.core import OHLCBar, macd
+from src.DT3.DT3_1_indicators.core import OHLCBar, atr, kdj, macd
 from src.DT3.DT3_1_indicators.specialized import (
     average_amount_exchange_sessions,
     macd_exchange_sessions,
@@ -46,6 +46,23 @@ class SpecializedContinuityTests(unittest.TestCase):
         bars[5] = OHLCBar(bars[5].session, None, None, None, None, None, None)
         result = average_amount_exchange_sessions(bars, 3)
         self.assertEqual(result.status, "INSUFFICIENT")
+
+    def test_core_kdj_rejects_boolean_ohlc_and_resets_state(self) -> None:
+        bars = make_bars(5)
+        bars[2] = OHLCBar(bars[2].session, True, 13.0, 11.0, 12.0, 100.0, 1000.0)
+        out = kdj(bars, 1, 3, 3, 50.0, 50.0, "ETF")
+        self.assertEqual(out["rsv"][2].status, "INSUFFICIENT")
+        self.assertEqual(out["rsv"][3].status, "VALID")
+
+    def test_core_atr_rejects_boolean_turnover_and_resets_sequence(self) -> None:
+        bars = make_bars(6)
+        bars[2] = OHLCBar(
+            bars[2].session, 12.0, 13.0, 11.0, 12.0, True, 1000.0,
+        )
+        out = atr(bars, 1, "SMA", "ROLLING_WINDOW", "INVALID", 1, "ETF")
+        self.assertEqual(out[2].status, "INSUFFICIENT")
+        self.assertEqual(out[3].status, "INSUFFICIENT")
+        self.assertEqual(out[4].status, "VALID")
 
 
 if __name__ == "__main__":
