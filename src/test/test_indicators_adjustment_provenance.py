@@ -586,5 +586,45 @@ class AdjustmentProvenanceTests(unittest.TestCase):
             )
 
 
+    def test_conflicting_complete_coverage_opening_anchors_are_rejected(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        evidence = '{"provider":"second-proof","complete":true,"initial_share_basis":"units-v9"}'
+        save_adjustment_coverage(
+            self.conn, coverage_id="coverage-share-second",
+            code="510720", event_type="SHARE_CHANGE", source_id="fund-manager",
+            covered_start="2020-01-01", covered_end="2026-12-22",
+            status="COMPLETE", source_supports_complete_history=True,
+            evidence_json=evidence, evidence_sha256=self.digest(evidence),
+            queried_at="2026-12-22T11:00:00+08:00",
+        )
+        with self.assertRaisesRegex(ValueError, "initial_share_basis"):
+            load_verified_adjustment_events(
+                self.conn, code="510720", required_start="2020-01-01",
+                as_of_date="2026-12-22", dividend_source_id="fund-manager",
+                share_change_source_id="fund-manager",
+            )
+
+    def test_matching_complete_coverage_opening_anchors_are_deterministic(self) -> None:
+        self.save_complete_coverage("CASH_DIVIDEND")
+        self.save_complete_coverage("SHARE_CHANGE")
+        evidence = '{"provider":"second-proof","complete":true,"initial_share_basis":"units-v1"}'
+        save_adjustment_coverage(
+            self.conn, coverage_id="coverage-share-second",
+            code="510720", event_type="SHARE_CHANGE", source_id="fund-manager",
+            covered_start="2020-01-01", covered_end="2026-12-22",
+            status="COMPLETE", source_supports_complete_history=True,
+            evidence_json=evidence, evidence_sha256=self.digest(evidence),
+            queried_at="2026-12-22T11:00:00+08:00",
+        )
+        dividends, shares = load_verified_adjustment_events(
+            self.conn, code="510720", required_start="2020-01-01",
+            as_of_date="2026-12-22", dividend_source_id="fund-manager",
+            share_change_source_id="fund-manager",
+        )
+        self.assertEqual(dividends, [])
+        self.assertEqual(shares, [])
+
+
 if __name__ == "__main__":
     unittest.main()
