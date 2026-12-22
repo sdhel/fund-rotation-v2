@@ -29,7 +29,7 @@ class TencentIndexFrameTests(unittest.TestCase):
 
     def test_missing_or_nonnumeric_ohlc_keeps_dated_invalid_observation(self) -> None:
         frame = pd.DataFrame([{
-            "date": "2026-12-16", "open": 10, "high": None,
+            "date": "2026-12-16", "open": 10,
             "low": 9, "close": "not-a-number",
         }])
         records, rejections = parse_tencent_index_frame("000300", frame, "20261201", "20261231")
