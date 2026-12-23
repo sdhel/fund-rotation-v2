@@ -1,10 +1,63 @@
 {
   "description": "指数历史日线行情配置。行情来源固定为腾讯AKShare index_zh_daily_tx；不与ETF行情混表。",
   "indices": [
-    {"index_code": "000300", "name": "沪深300", "market": "CN", "source_symbol": "sh000300", "start_date": "20200101", "enabled": true},
-    {"index_code": "000922", "name": "中证红利", "market": "CN", "source_symbol": "sh000922", "start_date": "20200101", "enabled": true},
-    {"index_code": "HSTECH", "name": "恒生科技", "market": "HK", "source_symbol": "hkHSTECH", "start_date": "20200101", "enabled": true},
-    {"index_code": "000688", "name": "科创50", "market": "CN", "source_symbol": "sh000688", "start_date": "20200101", "enabled": true},
-    {"index_code": "399006", "name": "创业板指", "market": "CN", "source_symbol": "sz399006", "start_date": "20200101", "enabled": true}
+    {
+      "index_code": "000300",
+      "name": "沪深300",
+      "market": "CN",
+      "source_symbol": "sh000300",
+      "start_date": "20200101",
+      "enabled": true
+    },
+    {
+      "index_code": "000922",
+      "name": "中证红利",
+      "market": "CN",
+      "source_symbol": "sh000922",
+      "start_date": "20200101",
+      "enabled": true
+    },
+    {
+      "index_code": "HSTECH",
+      "name": "恒生科技",
+      "market": "HK",
+      "source_symbol": "hkHSTECH",
+      "start_date": "20200101",
+      "enabled": true
+    },
+    {
+      "index_code": "000688",
+      "name": "科创50",
+      "market": "CN",
+      "source_symbol": "sh000688",
+      "start_date": "20200101",
+      "enabled": true
+    },
+    {
+      "index_code": "399006",
+      "name": "创业板指",
+      "market": "CN",
+      "source_symbol": "sz399006",
+      "start_date": "20200101",
+      "enabled": true
+    },
+    {
+      "index_code": "000001",
+      "name": "上证综指",
+      "market": "CN",
+      "source_symbol": "sh000001",
+      "start_date": "20200101",
+      "enabled": true,
+      "role": "market_status_reference"
+    },
+    {
+      "index_code": "HSI",
+      "name": "恒生指数",
+      "market": "HK",
+      "source_symbol": "hkHSI",
+      "start_date": "20200101",
+      "enabled": true,
+      "role": "market_status_reference"
+    }
   ]
 }
