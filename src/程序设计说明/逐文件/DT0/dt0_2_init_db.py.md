@@ -43,3 +43,7 @@
 - 台账记录必须发生在Schema迁移及数据保全校验成功之后；任一步骤失败，初始化不得报告成功。
 - DT0初始化只迁移结构并记录迁移，不执行历史PENDING_CALENDAR批次复核，不改变历史行情质量状态。
 - 初始化重复执行必须幂等；迁移前后历史业务数据行数及内容哈希保持不变。
+
+## 2026-12-24 指数质量Schema迁移协调实现更新
+
+initialize_db在initialize_index_quote_schema(conn)成功后调用record_index_quote_quality_schema_migration(conn)，再继续DT3指标Schema初始化。若Schema迁移验证或台账登记失败，初始化流程异常退出。该流程只迁移Schema并记录台账，不执行历史批次复核。
