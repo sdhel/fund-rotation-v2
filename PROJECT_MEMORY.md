@@ -250,3 +250,19 @@ BBM研究设计说明已新增：`doc/BBM/BBM研究设计说明.md`，提交 `6e
 - Schema迁移只增加PENDING_REVIEW及新批次默认值，保留历史PENDING_CALENDAR；迁移与历史质量复核是两个独立流程。
 - 当前源码存在明确缺口：DT3_2_index_indicators.py没有检查批次quality_status；DT1新批次仍固定写PENDING_CALENDAR；指数行情表/来源审计表CHECK约束尚未接受PENDING_REVIEW。
 - 本轮只更新设计说明，不修改Python源码、不执行测试、不操作测试或正式数据库。历史批次尚未复核，不能声称已放行。
+
+
+## 2026-12-24 历史指数批次复核工具设计草案（待用户确认）
+
+新增专用工具方案：`src/DT1/DT1_0/index_quote_batch_review.py`，归属DT1指数审计辅助子包，与行情采集凭证模块分离。逐文件说明和测试说明已建立，尚未编写Python源码。
+
+设计边界：
+- `--list`、`--batch-id`为只读操作，使用SQLite只读连接，不初始化Schema、不创建DB、不执行任何写操作。
+- `--apply --batch-id ... --report-sha256 ... --confirm`一次只处理一个批次；必须显式设置FUND_ROTATION_DB_PATH且拒绝项目默认正式DB路径。
+- apply使用BEGIN IMMEDIATE，事务内重新生成确定性报告并校验SHA；只更新所选批次及其逐行质量状态；主表只同步source_batch_id指向该批次的行。
+- 新增追加式`index_quote_batch_reviews`复核日志表，保存复核前后状态、来源审计结论、报告SHA和完整报告JSON；状态更新与日志原子提交。
+- 验收核对批次元信息、raw/persisted/rejected计数、实际审计/拒绝行、逐行规范化记录、嵌套腾讯来源行JSON、SHA-256、OHLC、主表一致性和所有跨批次同日审计副本。
+- 当前保守规则：raw_row_count小于审计行+拒绝行判INVALID；大于判PENDING_REVIEW；非零拒绝凭证暂判PENDING_REVIEW；只有全部检查通过且逐行VALID才可VALID。
+- 同日跨批次副本必须全部一致且全部保留。某批次完成复核不代表其他重复批次已放行；DT3仍要求指标区间内每个日期的所有关联批次均VALID。
+- 当前17个历史批次只作为首轮盘点目标，不在代码中写死数量。只读报告后人工逐批确认apply，不允许全量批量放行。
+- 本草案及逐文件说明已提交GitHub main；仍需用户确认设计后才允许修改Python程序或数据库。当前未运行报告、未改库、未执行测试。
