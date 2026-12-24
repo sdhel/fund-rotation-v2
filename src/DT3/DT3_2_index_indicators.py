@@ -194,7 +194,7 @@ def _load_verified_index_bars(
     unverified_dates = [bar.session.isoformat() for bar in bars if not bar.source_ok]
     if unverified_dates:
         raise ValueError(
-            "index quote history contains rows without fully verified batch/source quality: "
+            "index quote history contains rows without source and quality verification (batch quality not fully verified): "
             + ",".join(unverified_dates[:10])
         )
 
