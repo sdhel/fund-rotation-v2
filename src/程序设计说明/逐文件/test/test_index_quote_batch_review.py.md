@@ -60,3 +60,7 @@
 ## 2026-12-24 测试源码实现状态
 
 已建立`src/test/test_index_quote_batch_review.py`，覆盖只读报告确定性、批次列表实际计数、完整通过后原子写入、拒绝记录保持PENDING_REVIEW、raw数量差额、报告SHA过期失败和跨批次凭证冲突。另验证复核日志UPDATE/DELETE被触发器拒绝。测试尚未执行。
+
+
+## 2026-12-24 CI测试结果
+GitHub Actions run #167中本测试文件纳入全量198项剩余测试并通过。尚未在用户服务器测试数据库执行。
