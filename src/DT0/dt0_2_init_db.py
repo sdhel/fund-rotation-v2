@@ -6,7 +6,10 @@ from src.DT2.DT2_2_trading_calendar.calendar import initialize_trading_calendar_
 from src.DT1.index_weights import initialize_index_weight_schema
 from src.DT1.DT1_0.index_quote_audit import initialize_index_quote_schema
 from src.DT3.DT3_1_indicators.dt3_1_11_schema import initialize_v32_schema
-from .schema_migrations import record_sse_hkex_schema_migration
+from .schema_migrations import (
+    record_index_quote_quality_schema_migration,
+    record_sse_hkex_schema_migration,
+)
 
 SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS etf_master (
@@ -131,6 +134,7 @@ def initialize_db() -> None:
         initialize_trading_calendar_schema(conn)
         initialize_index_weight_schema(conn)
         initialize_index_quote_schema(conn)
+        record_index_quote_quality_schema_migration(conn)
         initialize_v32_schema(conn)
         record_sse_hkex_schema_migration(conn)
         conn.commit()
