@@ -64,6 +64,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
                 "UPDATE index_quote_ingestion_batches SET quality_status='VALID' WHERE batch_id=?",
                 (batch_id,),
             )
+        self.conn.commit()
         return batch_id
 
     def _run(self, as_of_date: str = "2026-12-14") -> IndicatorRun:
