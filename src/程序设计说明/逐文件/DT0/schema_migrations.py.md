@@ -49,3 +49,10 @@
 - 迁移记录只能在指数行情Schema迁移成功、数量/哈希/外键/完整性检查通过后写入。
 - 不得在该迁移中把历史PENDING_CALENDAR改成VALID或PENDING_REVIEW。
 - 关联调用方：DT0/dt0_2_init_db.py；关联测试：test_schema_migrations.py、test_legacy_index_database_migration.py。
+
+
+## 2026-12-24 指数批次复核日志表迁移补充（待实现）
+- 指数行情质量状态迁移同时创建追加式`index_quote_batch_reviews`复核日志表。
+- 迁移checksum覆盖质量状态约束/默认值、复核日志字段/外键、原历史数据保留策略。
+- 迁移成功后该表初始记录数必须为0；不得在Schema迁移中写入历史批次复核结果或修改历史质量状态。
+- migration_id名称以实现前定稿为准；相同ID/checksum幂等，不匹配失败关闭。
