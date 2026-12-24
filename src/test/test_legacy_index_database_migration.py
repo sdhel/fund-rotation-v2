@@ -143,7 +143,11 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
                 return h.hexdigest()
 
             before_batch_hash = digest(
-                "SELECT * FROM index_quote_ingestion_batches ORDER BY batch_id"
+                """SELECT batch_id,index_code,source_id,source_endpoint,source_symbol,
+                   requested_start,requested_end,fetched_at,raw_row_count,
+                   persisted_record_count,rejected_record_count,ingestion_status,
+                   quality_status,note,error_type,error_message
+            FROM index_quote_ingestion_batches ORDER BY batch_id"""
             )
             before_rejection_hash = digest(
                 "SELECT * FROM index_quote_ingestion_rejections ORDER BY batch_id,source_row_index"
