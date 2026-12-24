@@ -122,6 +122,17 @@ class IndexQuoteBatchReviewTests(unittest.TestCase):
             self.conn.execute("SELECT COUNT(*) FROM index_quote_batch_reviews").fetchone()[0],
             1,
         )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "UPDATE index_quote_batch_reviews SET operator_confirmation='tampered' "
+                "WHERE review_id=?",
+                (result["review_id"],),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "DELETE FROM index_quote_batch_reviews WHERE review_id=?",
+                (result["review_id"],),
+            )
 
     def test_any_rejection_keeps_batch_pending_review(self) -> None:
         batch_id = self.save(rejected=True)
