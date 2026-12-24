@@ -349,6 +349,7 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
 
     rejection_reports: list[dict[str, object]] = []
     for rejection in rejections:
+        raw: object = None
         reason = str(rejection["rejection_reason"] or "")
         if not reason:
             batch_hard_failures.append(
@@ -368,7 +369,7 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
             "source_json_parseable": isinstance(raw, dict) if "raw" in locals() else False,
         })
 
-    if batch_hard_failures:
+    if batch_hard_failures or any(status == "INVALID" for status, _ in row_statuses.values()):
         batch_status = "INVALID"
     elif batch_issues or any(status != "VALID" for status, _ in row_statuses.values()):
         batch_status = "PENDING_REVIEW"
@@ -512,25 +513,27 @@ def _row_status_from_report(record: dict[str, object]) -> tuple[str, str | None]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="指数历史行情批次只读复核与受控状态写入")
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--list", action="store_true", help="只读列出所有指数行情批次")
-    mode.add_argument("--batch-id", help="只读生成单个批次的复核报告")
-    mode.add_argument("--apply", action="store_true", help="应用单批次复核报告")
+    parser.add_argument("--list", action="store_true", help="只读列出所有指数行情批次")
+    parser.add_argument("--batch-id", help="只读生成单个批次的复核报告；配合--apply时执行写入")
+    parser.add_argument("--apply", action="store_true", help="应用单批次复核报告，必须同时提供--batch-id")
     parser.add_argument("--report-sha256", help="apply时必须提供只读报告SHA-256")
     parser.add_argument("--confirm", action="store_true", help="明确确认单批次状态写入")
-    parser.add_argument("--target-batch-id", help="apply时指定batch_id")
     args = parser.parse_args()
 
     try:
+        if args.list and (args.apply or args.batch_id):
+            raise ValueError("--list cannot be combined with --apply or --batch-id")
+        if not args.list and not args.batch_id:
+            raise ValueError("specify --list or --batch-id")
         if args.apply:
-            if not args.target_batch_id or not args.report_sha256 or not args.confirm:
-                raise ValueError("--apply requires --target-batch-id, --report-sha256 and --confirm")
+            if not args.batch_id or not args.report_sha256 or not args.confirm:
+                raise ValueError("--apply requires --batch-id, --report-sha256 and --confirm")
             path = _db_path(apply=True)
             conn = _connect_writable(path)
             try:
                 result = apply_batch_report(
                     conn,
-                    batch_id=args.target_batch_id,
+                    batch_id=args.batch_id,
                     expected_report_sha256=args.report_sha256,
                 )
             finally:
