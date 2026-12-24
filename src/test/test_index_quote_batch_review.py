@@ -160,6 +160,7 @@ class IndexQuoteBatchReviewTests(unittest.TestCase):
             "UPDATE index_quote_ingestion_records SET source_row_json='{}' WHERE batch_id=?",
             (batch_id,),
         )
+        self.conn.commit()
         with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
             apply_batch_report(
                 self.conn,
