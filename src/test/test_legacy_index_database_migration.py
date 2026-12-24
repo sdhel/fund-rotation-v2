@@ -168,7 +168,11 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_index_quotes").fetchone()[0], 8319)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM index_quote_ingestion_records").fetchone()[0], 16638)
             self.assertEqual(
-                digest("SELECT * FROM index_quote_ingestion_batches ORDER BY batch_id"),
+                digest("""SELECT batch_id,index_code,source_id,source_endpoint,source_symbol,
+                       requested_start,requested_end,fetched_at,raw_row_count,
+                       persisted_record_count,rejected_record_count,ingestion_status,
+                       quality_status,note,error_type,error_message
+                FROM index_quote_ingestion_batches ORDER BY batch_id"""),
                 before_batch_hash,
             )
             self.assertEqual(
