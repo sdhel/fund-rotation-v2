@@ -142,6 +142,12 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
                     h.update(b"\\n")
                 return h.hexdigest()
 
+            before_batch_hash = digest(
+                "SELECT * FROM index_quote_ingestion_batches ORDER BY batch_id"
+            )
+            before_rejection_hash = digest(
+                "SELECT * FROM index_quote_ingestion_rejections ORDER BY batch_id,source_row_index"
+            )
             before_quote_hash = digest(
                 "SELECT * FROM daily_index_quotes ORDER BY index_code,trade_date"
             )
@@ -157,6 +163,14 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
 
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_index_quotes").fetchone()[0], 8319)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM index_quote_ingestion_records").fetchone()[0], 16638)
+            self.assertEqual(
+                digest("SELECT * FROM index_quote_ingestion_batches ORDER BY batch_id"),
+                before_batch_hash,
+            )
+            self.assertEqual(
+                digest("SELECT * FROM index_quote_ingestion_rejections ORDER BY batch_id,source_row_index"),
+                before_rejection_hash,
+            )
             self.assertEqual(
                 digest("SELECT * FROM daily_index_quotes ORDER BY index_code,trade_date"),
                 before_quote_hash,
@@ -178,6 +192,16 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
             )
             self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM index_quote_batch_reviews").fetchone()[0], 0)
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM index_quote_ingestion_batches WHERE quality_status='PENDING_CALENDAR'").fetchone()[0],
+                10,
+            )
+            batch_default = conn.execute(
+                "SELECT dflt_value FROM pragma_table_info('index_quote_ingestion_batches') "
+                "WHERE name='quality_status'"
+            ).fetchone()[0]
+            self.assertEqual(batch_default, "'PENDING_REVIEW'")
         finally:
             conn.close()
 
