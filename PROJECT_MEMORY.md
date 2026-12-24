@@ -266,3 +266,19 @@ BBM研究设计说明已新增：`doc/BBM/BBM研究设计说明.md`，提交 `6e
 - 同日跨批次副本必须全部一致且全部保留。某批次完成复核不代表其他重复批次已放行；DT3仍要求指标区间内每个日期的所有关联批次均VALID。
 - 当前17个历史批次只作为首轮盘点目标，不在代码中写死数量。只读报告后人工逐批确认apply，不允许全量批量放行。
 - 本草案及逐文件说明已提交GitHub main；仍需用户确认设计后才允许修改Python程序或数据库。当前未运行报告、未改库、未执行测试。
+
+
+## 2026-12-24 指数历史批次复核工具第一阶段源码实现
+
+用户已确认保守验收口径：存在任何拒绝凭证，或raw_row_count与实际审计行数、拒绝凭证数无法完整对账，批次不得判为VALID。
+
+已提交源码：
+- `src/DT1/DT1_0/index_quote_batch_review.py`：只读批次列表/详细报告、确定性报告SHA、原始来源行与规范化行情比对、OHLC、主表、跨批次重复副本和计数验收；apply要求单batch_id、报告SHA和显式确认，事务内重新计算报告，更新批次/逐行/对应主表状态并追加复核日志。
+- `src/DT1/DT1_0/index_quote_audit.py`：新批次默认PENDING_REVIEW；Schema允许历史PENDING_CALENDAR；增量迁移保留批次/行情/审计/拒绝记录内容哈希、显式索引和触发器，检查外键与完整性；新增index_quote_batch_reviews及禁止UPDATE/DELETE触发器。
+- `src/DT0/schema_migrations.py`与`dt0_2_init_db.py`：增加指数质量Schema migration_id/checksum台账登记。
+- `src/DT3/DT3_2_index_indicators.py`：每条历史bar的全部审计副本所属批次必须VALID，采集状态SUCCESS/PARTIAL，persisted计数与审计行数一致、拒绝数为0、raw计数完全对账；整个历史区间任一bar未通过即阻断。
+- 新增`src/test/test_index_quote_batch_review.py`，扩展Schema迁移、旧数据库保全、DT3指标入口测试；`test_index_calendar.py`更新新批次默认状态断言。
+
+GitHub Actions最近一次完整工作流：run 166在修复新数据库首次初始化重复创建索引后，指数日历测试已通过；全量测试仅剩旧数据库迁移夹具未创建拒绝审计表这一项错误。已补充该表后触发run 167（commit 55244953d15d983d0f3aff9a2ea2c1b059cfe52c），当前状态需继续检查，尚不能宣称全量CI通过。
+
+当前没有在用户服务器执行任何命令；没有对正式或测试数据库执行Schema迁移；没有运行17个历史批次的只读复核报告；没有任何历史批次状态被改写。源码提交不等于服务器同步或数据库验收。
