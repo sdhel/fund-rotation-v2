@@ -228,6 +228,7 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
             )
         ]
 
+    rebuilt_tables: set[str] = set()
     if conn.in_transaction:
         conn.commit()
     conn.execute("PRAGMA foreign_keys=OFF")
@@ -270,6 +271,7 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
                 "ALTER TABLE index_quote_ingestion_batches_new "
                 "RENAME TO index_quote_ingestion_batches"
             )
+            rebuilt_tables.add("index_quote_ingestion_batches")
 
         if needs_quotes:
             conn.execute("""
@@ -299,6 +301,7 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "ALTER TABLE daily_index_quotes_new RENAME TO daily_index_quotes"
             )
+            rebuilt_tables.add("daily_index_quotes")
 
         if needs_records:
             conn.execute("""
@@ -328,8 +331,9 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
                 "ALTER TABLE index_quote_ingestion_records_new "
                 "RENAME TO index_quote_ingestion_records"
             )
+            rebuilt_tables.add("index_quote_ingestion_records")
 
-        for table in protected_tables[:3]:
+        for table in rebuilt_tables:
             for statement in saved_objects[table]:
                 conn.execute(statement)
 
