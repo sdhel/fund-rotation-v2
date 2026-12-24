@@ -101,3 +101,7 @@ Schema迁移新增追加式`index_quote_batch_reviews`表。apply时：
 ## 9. 修改前强制检查
 
 实现前重新读取本说明、细分1.10、细分0.2、index_quote_audit.py、schema_migrations.py、dt0_2_init_db.py、DT3_2_index_indicators.py和所有关联测试。设计若变化，先更新主设计与本说明并获得确认，再修改Python。当前仅为设计，程序尚未创建。
+
+
+## 2026-12-24 CI测试验收结果
+GitHub Actions `indicator-v32-tests` run #167 SUCCESS。新增批次复核测试已纳入全量测试并通过；该结果不替代用户测试数据库的实际批次盘点。
