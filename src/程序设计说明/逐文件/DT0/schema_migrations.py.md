@@ -56,3 +56,13 @@
 - 迁移checksum覆盖质量状态约束/默认值、复核日志字段/外键、原历史数据保留策略。
 - 迁移成功后该表初始记录数必须为0；不得在Schema迁移中写入历史批次复核结果或修改历史质量状态。
 - migration_id名称以实现前定稿为准；相同ID/checksum幂等，不匹配失败关闭。
+
+## 2026-12-24 指数质量迁移台账实现更新
+
+新增接口：`record_index_quote_quality_schema_migration(conn)`。
+
+- migration_id：`2026-12-24-index-quote-quality-review-v1`。
+- checksum覆盖批次默认值/允许状态、行情和审计记录允许状态、追加式复核日志表及历史数据保留策略。
+- 只有确认批次表默认值、两张行情表PENDING_REVIEW状态和复核日志表存在后才登记VERIFIED。
+- 重复登记幂等；同一migration_id的名称或checksum不一致时失败关闭。
+- 该函数只记录已完成Schema迁移，不修改任何历史行情质量状态，不执行批次复核。
