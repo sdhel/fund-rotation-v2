@@ -127,7 +127,7 @@ class IndexCalendarTests(unittest.TestCase):
             """SELECT calendar_version,quality_status FROM index_quote_ingestion_batches
                WHERE batch_id IN (?,?) ORDER BY batch_id""", (first_batch, second_batch)
         ).fetchall()
-        self.assertEqual(batches, [(None, "PENDING_CALENDAR")] * 2)
+        self.assertEqual(batches, [(None, "PENDING_REVIEW")] * 2)
 
 
     def test_legacy_calendar_schema_migrates_and_preserves_existing_sse_rows(self) -> None:
