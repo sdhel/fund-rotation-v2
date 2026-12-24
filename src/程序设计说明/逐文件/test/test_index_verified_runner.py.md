@@ -40,3 +40,18 @@
 9. 无官方交易日历仍可在所有行情、来源审计和批次质量均VALID时计算。
 
 以上测试尚未实现或执行。
+
+## 2026-12-24 历史批次质量闸门测试补充（待实现）
+
+新增/调整测试：
+1. 所有行情记录和所有审计副本均有效、所有关联批次quality_status=VALID时允许计算。
+2. 采集状态SUCCESS但批次quality_status=PENDING_REVIEW时阻断。
+3. 历史批次quality_status=PENDING_CALENDAR时阻断。
+4. 批次quality_status=INVALID时阻断。
+5. 最新日期批次VALID但更早历史日期关联批次仍待复核时，整次计算阻断，不得跳过该历史bar继续生成结果。
+6. 同日有多个审计副本时，只要任一副本所属批次未VALID或副本不一致，整次计算阻断。
+7. 批次VALID但任一行行情质量不是VALID、原因非空、哈希不匹配或主表不一致时阻断。
+8. 阻断时indicator_runs及indicator_results_v32均不得新增记录，验证指标批次原子性。
+9. 无官方交易日历仍可在所有行情、来源审计和批次质量均VALID时计算。
+
+以上测试尚未实现或执行。
