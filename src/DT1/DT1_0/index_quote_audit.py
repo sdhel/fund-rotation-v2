@@ -64,7 +64,7 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
             persisted_record_count INTEGER NOT NULL CHECK(persisted_record_count >= 0),
             rejected_record_count INTEGER NOT NULL CHECK(rejected_record_count >= 0),
             ingestion_status TEXT NOT NULL CHECK(ingestion_status IN ('SUCCESS','EMPTY','PARTIAL','FAILED')),
-            quality_status TEXT NOT NULL DEFAULT 'PENDING_CALENDAR',
+            quality_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW'\n                CHECK(quality_status IN ('VALID','INVALID','PENDING_REVIEW','PENDING_CALENDAR')),
             note TEXT NOT NULL,
             error_type TEXT,
             error_message TEXT
@@ -79,7 +79,7 @@ def initialize_index_quote_schema(conn: sqlite3.Connection) -> None:
             close REAL,
             source_batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
             source_record_ref TEXT NOT NULL,
-            quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','INVALID')),
+            quality_status TEXT NOT NULL CHECK(quality_status IN ('PENDING_CALENDAR','PENDING_REVIEW','INVALID','VALID')),
             quality_reason TEXT,
             created_at TEXT NOT NULL,
             PRIMARY KEY(index_code, trade_date)
