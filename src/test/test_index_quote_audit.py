@@ -51,7 +51,7 @@ class IndexQuoteAuditTests(unittest.TestCase):
             "SELECT source_id,ingestion_status,quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
             (batch,),
         ).fetchone()
-        self.assertEqual(audit, ("akshare.index_zh_daily_tx", "SUCCESS", "PENDING_CALENDAR"))
+        self.assertEqual(audit, ("akshare.index_zh_daily_tx", "SUCCESS", "PENDING_REVIEW"))
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM daily_quotes").fetchone()[0], 0)
 
     def test_identical_repeat_is_idempotent_for_daily_quote(self) -> None:
