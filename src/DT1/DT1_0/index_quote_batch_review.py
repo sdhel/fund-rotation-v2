@@ -329,7 +329,18 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
             "index_code": code,
             "trade_date": trade_date,
             "copy_count": len(copies),
-            "copy_batches": [str(copy["batch_id"]) for copy in copies],
+            "copies": [
+                {
+                    "batch_id": str(copy["batch_id"]),
+                    "source_record_ref": str(copy["source_record_ref"]),
+                    "source_row_json_sha256": _sha256(str(copy["source_row_json"])),
+                    "source_id": str(copy["source_id"]),
+                    "source_symbol": str(copy["source_symbol"]),
+                    "requested_start": str(copy["requested_start"]),
+                    "requested_end": str(copy["requested_end"]),
+                }
+                for copy in copies
+            ],
             "all_copies_identical": len(copy_refs) <= 1 and len(copy_json) <= 1,
         })
 
@@ -346,7 +357,14 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
             "index_code": code,
             "trade_date": trade_date,
             "source_record_ref": audit["source_record_ref"],
+            "source_row_json_sha256": _sha256(str(audit["source_row_json"])),
             "current_quality_status": audit["quality_status"],
+            "main_quote": None if quote is None else {
+                "source_batch_id": str(quote[4]),
+                "source_record_ref": str(quote[5]),
+                "quality_status": str(quote[6]),
+                "quality_reason": quote[7],
+            },
             "proposed_quality_status": proposed_status,
             "reasons": sorted(set(hard + pending)),
             "hash_basis": "canonical IndexQuoteRecord JSON UTF-8 bytes; not raw HTTP response bytes",
@@ -371,7 +389,8 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
         rejection_reports.append({
             "source_row_index": int(rejection["source_row_index"]),
             "rejection_reason": reason,
-            "source_json_parseable": isinstance(raw, dict) if "raw" in locals() else False,
+            "source_row_json_sha256": _sha256(str(rejection["source_row_json"])),
+            "source_json_parseable": isinstance(raw, dict),
         })
 
     if batch_hard_failures or any(status == "INVALID" for status, _ in row_statuses.values()):
