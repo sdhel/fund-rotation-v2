@@ -64,3 +64,86 @@ def record_sse_hkex_schema_migration(conn: sqlite3.Connection) -> None:
             "APPLIED",
         ),
     )
+
+
+INDEX_QUOTE_QUALITY_MIGRATION_ID = "2026-12-24-index-quote-quality-review-v1"
+INDEX_QUOTE_QUALITY_MIGRATION_NAME = "指数行情批次质量复核状态与审计日志"
+INDEX_QUOTE_QUALITY_MIGRATION_SPEC = (
+    "index_quote_ingestion_batches:quality_status default PENDING_REVIEW;"
+    "batch states VALID,INVALID,PENDING_REVIEW,PENDING_CALENDAR legacy;"
+    "daily_index_quotes and index_quote_ingestion_records states "
+    "VALID,INVALID,PENDING_REVIEW,PENDING_CALENDAR;"
+    "create append-only index_quote_batch_reviews with batch foreign key;"
+    "preserve all historical batch, quote, audit and rejection rows and hashes;"
+    "do not auto-review or rewrite legacy quality states"
+)
+INDEX_QUOTE_QUALITY_MIGRATION_CHECKSUM = hashlib.sha256(
+    INDEX_QUOTE_QUALITY_MIGRATION_SPEC.encode("utf-8")
+).hexdigest()
+
+
+def record_index_quote_quality_schema_migration(conn: sqlite3.Connection) -> None:
+    """Record the verified index quality schema migration after DT1 schema setup."""
+    initialize_schema_migrations(conn)
+
+    required_tables = {
+        str(row[0]) for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )
+    }
+    expected_tables = {
+        "index_quote_ingestion_batches",
+        "daily_index_quotes",
+        "index_quote_ingestion_records",
+        "index_quote_batch_reviews",
+    }
+    missing = expected_tables - required_tables
+    if missing:
+        raise RuntimeError(
+            f"index quote quality schema migration incomplete: missing {sorted(missing)}"
+        )
+
+    batch_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' "
+        "AND name='index_quote_ingestion_batches'"
+    ).fetchone()
+    if batch_sql_row is None:
+        raise RuntimeError("index quote batch table is missing")
+    batch_sql = str(batch_sql_row[0] or "")
+    if "PENDING_REVIEW" not in batch_sql or "DEFAULT 'PENDING_REVIEW'" not in batch_sql:
+        raise RuntimeError("index quote batch quality default is not PENDING_REVIEW")
+
+    for table in ("daily_index_quotes", "index_quote_ingestion_records"):
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+            (table,),
+        ).fetchone()
+        if row is None or "PENDING_REVIEW" not in str(row[0] or ""):
+            raise RuntimeError(f"index quote quality state constraint missing PENDING_REVIEW: {table}")
+
+    ledger_row = conn.execute(
+        "SELECT migration_name,checksum FROM schema_migrations WHERE migration_id=?",
+        (INDEX_QUOTE_QUALITY_MIGRATION_ID,),
+    ).fetchone()
+    if ledger_row is not None:
+        if (
+            str(ledger_row[0]) != INDEX_QUOTE_QUALITY_MIGRATION_NAME
+            or str(ledger_row[1]) != INDEX_QUOTE_QUALITY_MIGRATION_CHECKSUM
+        ):
+            raise RuntimeError(
+                f"schema migration ledger checksum mismatch: {INDEX_QUOTE_QUALITY_MIGRATION_ID}"
+            )
+        return
+
+    conn.execute(
+        """INSERT INTO schema_migrations
+           (migration_id,migration_name,checksum,applied_at,verification_status)
+           VALUES (?,?,?,?,?)""",
+        (
+            INDEX_QUOTE_QUALITY_MIGRATION_ID,
+            INDEX_QUOTE_QUALITY_MIGRATION_NAME,
+            INDEX_QUOTE_QUALITY_MIGRATION_CHECKSUM,
+            datetime.now(timezone.utc).isoformat(),
+            "VERIFIED",
+        ),
+    )
