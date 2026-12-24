@@ -54,10 +54,11 @@ def _verified_index_source_ref(
     audits = conn.execute(
         """SELECT r.batch_id,r.source_record_ref,r.source_row_json,
                   r.ingestion_validation,r.quality_status,r.quality_reason,
-                  b.source_id,b.source_symbol,b.ingestion_status,
+                  b.source_id,b.source_symbol,b.ingestion_status,b.quality_status,
                   b.index_code,b.requested_start,b.requested_end,
                   b.persisted_record_count,b.raw_row_count,b.rejected_record_count,
-                  (SELECT COUNT(*) FROM index_quote_ingestion_records x WHERE x.batch_id=b.batch_id)
+                  (SELECT COUNT(*) FROM index_quote_ingestion_records x WHERE x.batch_id=b.batch_id),
+                  (SELECT COUNT(*) FROM index_quote_ingestion_rejections z WHERE z.batch_id=b.batch_id)
            FROM index_quote_ingestion_records r
            JOIN index_quote_ingestion_batches b ON b.batch_id=r.batch_id
            WHERE r.index_code=? AND r.trade_date=?
@@ -75,13 +76,13 @@ def _verified_index_source_ref(
 
     for (
         batch_id, source_ref, row_json, ingestion_validation, row_status,
-        row_reason, source_id, source_symbol, ingestion_status,
+        row_reason, source_id, source_symbol, ingestion_status, batch_quality_status,
         batch_index_code, requested_start, requested_end, persisted_count,
-        raw_count, rejected_count, actual_audit_count,
+        raw_count, rejected_count, actual_audit_count, actual_rejection_count,
     ) in audits:
         if ingestion_validation != "PASS" or row_status != "VALID" or row_reason is not None:
             return None
-        if ingestion_status not in _ALLOWED_BATCH_STATUSES:
+        if ingestion_status not in _ALLOWED_BATCH_STATUSES or batch_quality_status != "VALID":
             return None
         if (
             type(persisted_count) is not int
@@ -89,7 +90,9 @@ def _verified_index_source_ref(
             or type(rejected_count) is not int
             or type(actual_audit_count) is not int
             or persisted_count != actual_audit_count
-            or raw_count < persisted_count + rejected_count
+            or rejected_count != actual_rejection_count
+            or rejected_count != 0
+            or raw_count != persisted_count + rejected_count
         ):
             return None
         if (
@@ -187,6 +190,13 @@ def _load_verified_index_bars(
         ))
         if source_ref is not None:
             source_refs[session] = source_ref
+
+    unverified_dates = [bar.session.isoformat() for bar in bars if not bar.source_ok]
+    if unverified_dates:
+        raise ValueError(
+            "index quote history contains rows without fully verified batch/source quality: "
+            + ",".join(unverified_dates[:10])
+        )
 
     final_bar = bars[-1]
     if final_bar.session.isoformat() != as_of_date:
