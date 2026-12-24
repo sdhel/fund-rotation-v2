@@ -24,3 +24,16 @@
 
 ## 实现状态说明
 本说明基于当前源码扫描形成。字段级行为、SQL细节或外部接口契约在下一次修改前必须重新对照当前源码和测试核实；不得把尚未实现或未验收内容写成已完成。
+
+
+## 2026-12-24 指数行情质量Schema迁移台账补充（待实现）
+
+在现有SSE/HKEX迁移台账基础上，增加独立的指数行情质量状态迁移标识及内容校验和。迁移台账只记录Schema迁移，不执行历史行情复核。
+
+目标要求：
+- 新增唯一migration_id，例如`2026-12-24-index-quote-quality-review-v1`；最终ID以实现前确认的迁移规范为准。
+- 迁移名称和checksum必须覆盖批次、行情主表、来源审计表允许状态/默认值及历史数据保留策略。
+- 已存在相同ID时，名称和checksum完全匹配才幂等返回；不匹配必须失败关闭。
+- 迁移记录只能在指数行情Schema迁移成功、数量/哈希/外键/完整性检查通过后写入。
+- 不得在该迁移中把历史PENDING_CALENDAR改成VALID或PENDING_REVIEW。
+- 关联调用方：DT0/dt0_2_init_db.py；关联测试：test_schema_migrations.py、test_legacy_index_database_migration.py。
