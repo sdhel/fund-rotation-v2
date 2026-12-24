@@ -55,6 +55,11 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
                     created_at TEXT NOT NULL,
                     PRIMARY KEY(index_code,trade_date)
                 );
+                CREATE INDEX idx_legacy_batch_source_symbol
+                    ON index_quote_ingestion_batches(source_symbol);
+                CREATE TRIGGER trg_legacy_batch_insert_guard
+                    AFTER INSERT ON index_quote_ingestion_batches
+                    BEGIN SELECT 1; END;
                 CREATE TABLE index_quote_ingestion_records (
                     batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
                     index_code TEXT NOT NULL,
@@ -201,6 +206,32 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM index_quote_batch_reviews").fetchone()[0], 0)
+            preserved_objects = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE name IN "
+                    "('idx_legacy_batch_source_symbol','trg_legacy_batch_insert_guard')"
+                )
+            }
+            self.assertEqual(
+                preserved_objects,
+                {"idx_legacy_batch_source_symbol", "trg_legacy_batch_insert_guard"},
+            )
+            conn.execute(
+                """INSERT INTO index_quote_ingestion_batches
+                   (batch_id,index_code,source_id,source_endpoint,source_symbol,
+                    requested_start,requested_end,fetched_at,raw_row_count,
+                    persisted_record_count,rejected_record_count,ingestion_status,note)
+                   VALUES ('new-default-batch','000300','akshare.index_zh_daily_tx',
+                           'test','sh000300','20261223','20261223','t3',0,0,0,
+                           'SUCCESS','default state test')"""
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT quality_status FROM index_quote_ingestion_batches "
+                    "WHERE batch_id='new-default-batch'"
+                ).fetchone()[0],
+                "PENDING_REVIEW",
+            )
             self.assertEqual(
                 conn.execute("SELECT COUNT(*) FROM index_quote_ingestion_batches WHERE quality_status='PENDING_CALENDAR'").fetchone()[0],
                 10,
