@@ -172,7 +172,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
 
     def test_pending_review_batch_blocks_even_when_latest_quote_is_valid(self) -> None:
         self._save_quotes(mark_batch_valid=False)
-        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
             calculate_and_save_index_technical_batch_from_db(
                 self.conn, self._run(), self.config,
             )
@@ -203,7 +203,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
             ).fetchone()[0],
             "PENDING_REVIEW",
         )
-        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
             calculate_and_save_index_technical_batch_from_db(
                 self.conn, self._run(), self.config,
             )
@@ -222,7 +222,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
                SET raw_row_count=3,rejected_record_count=1 WHERE batch_id=?""",
             (batch_id,),
         )
-        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
             calculate_and_save_index_technical_batch_from_db(
                 self.conn, self._run(), self.config,
             )
