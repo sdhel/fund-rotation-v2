@@ -349,6 +349,20 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
                 operator_confirmation TEXT NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_index_quote_batch_reviews_no_update
+            BEFORE UPDATE ON index_quote_batch_reviews
+            BEGIN
+                SELECT RAISE(ABORT, 'index quote batch review log is append-only');
+            END
+        """)
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_index_quote_batch_reviews_no_delete
+            BEFORE DELETE ON index_quote_batch_reviews
+            BEGIN
+                SELECT RAISE(ABORT, 'index quote batch review log is append-only');
+            END
+        """)
 
         after = {name: _table_digest(conn, name) for name in protected_tables}
         if before != after:
