@@ -260,6 +260,8 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
             hard.append("INGESTION_VALIDATION_NOT_PASS")
         if audit["quality_status"] == "INVALID":
             hard.append("CURRENT_AUDIT_ROW_INVALID")
+        elif audit["quality_status"] not in {"PENDING_CALENDAR", "PENDING_REVIEW", "VALID"}:
+            hard.append("CURRENT_AUDIT_ROW_HAS_UNKNOWN_QUALITY_STATUS")
         if audit["quality_reason"] and audit["quality_status"] == "INVALID":
             hard.append(f"CURRENT_AUDIT_REASON:{audit['quality_reason']}")
 
@@ -524,8 +526,10 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        if args.list and (args.apply or args.batch_id):
-            raise ValueError("--list cannot be combined with --apply or --batch-id")
+        if args.list and (args.apply or args.batch_id or args.report_sha256 or args.confirm):
+            raise ValueError("--list cannot be combined with review or apply arguments")
+        if not args.apply and (args.report_sha256 or args.confirm):
+            raise ValueError("--report-sha256 and --confirm are valid only with --apply")
         if not args.list and not args.batch_id:
             raise ValueError("specify --list or --batch-id")
         if args.apply:
