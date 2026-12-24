@@ -89,3 +89,13 @@
 - 本文件只负责行情采集时追加批次、主表、逐行来源审计和拒绝凭证。
 - 历史批次只读盘点、验收报告及显式状态写入由独立的`src/DT1/DT1_0/index_quote_batch_review.py`负责；不得把历史状态自动更新混入本文件的普通采集保存函数或Schema初始化函数。
 - 两个模块共享同一指数行情Schema和来源凭证口径；历史复核日志表由受控Schema迁移创建。
+
+## 2026-12-24 指数质量Schema迁移实现说明更新
+
+当前实现职责和状态：
+- 新建数据库时，批次质量默认值为PENDING_REVIEW；批次允许VALID/INVALID/PENDING_REVIEW/PENDING_CALENDAR（历史兼容）。
+- daily_index_quotes和index_quote_ingestion_records允许VALID/INVALID/PENDING_REVIEW/PENDING_CALENDAR。
+- 初始化时执行受控增量迁移；保留旧批次、行情、审计和拒绝数据，并核对迁移前后内容SHA-256、外键和完整性。
+- 新增index_quote_batch_reviews，带batch_id外键；UPDATE/DELETE由触发器拒绝，保证追加式留痕。
+- save_index_quote_batch新建批次显式写入PENDING_REVIEW；记录级OHLC状态仍由逐条质量函数判断。
+- 目前尚未执行任何真实测试数据库迁移；源码提交不等于用户服务器数据库已迁移。
