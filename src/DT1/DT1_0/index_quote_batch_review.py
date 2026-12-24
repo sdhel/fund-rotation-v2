@@ -233,8 +233,11 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
         if not isinstance(payload, dict):
             hard.append("NORMALIZED_SOURCE_JSON_INVALID")
         else:
-            if payload.get("index_code") != code or payload.get("trade_date") != trade_date:
+            if code != batch["index_code"] or payload.get("index_code") != code or payload.get("trade_date") != trade_date:
                 hard.append("NORMALIZED_IDENTITY_MISMATCH")
+            compact_date = trade_date.replace("-", "")
+            if not (start <= compact_date <= end):
+                hard.append("AUDIT_DATE_OUTSIDE_BATCH_RANGE")
             digest = _sha256(str(audit["source_row_json"]))
             if audit["source_record_ref"] != f"sha256:{digest}":
                 hard.append("SOURCE_SHA256_MISMATCH")
