@@ -49,16 +49,22 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
         }, ensure_ascii=False, sort_keys=True)
         return IndexQuoteRecord("000300", trade_date, open_price, high, low, close, raw)
 
-    def _save_quotes(self) -> None:
+    def _save_quotes(self, *, mark_batch_valid: bool = True) -> str:
         records = [
             self._record("2026-12-11", 4000.0),
             self._record("2026-12-14", 4050.0),
         ]
-        save_index_quote_batch(
+        batch_id, _ = save_index_quote_batch(
             self.conn, index_code="000300", source_symbol="sh000300",
             requested_start="20261211", requested_end="20261214",
             records=records, raw_row_count=2,
         )
+        if mark_batch_valid:
+            self.conn.execute(
+                "UPDATE index_quote_ingestion_batches SET quality_status='VALID' WHERE batch_id=?",
+                (batch_id,),
+            )
+        return batch_id
 
     def _run(self, as_of_date: str = "2026-12-14") -> IndicatorRun:
         return IndicatorRun(
@@ -163,6 +169,64 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
                 IndicatorRun("r", "b", "000300", "ETF", "2026-12-14", {}, {}),
                 self.config,
             )
+
+    def test_pending_review_batch_blocks_even_when_latest_quote_is_valid(self) -> None:
+        self._save_quotes(mark_batch_valid=False)
+        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_results_v32").fetchone()[0], 0)
+
+    def test_earlier_pending_batch_blocks_entire_history(self) -> None:
+        first = self._record("2026-12-11", 4000.0)
+        first_batch, _ = save_index_quote_batch(
+            self.conn, index_code="000300", source_symbol="sh000300",
+            requested_start="20261211", requested_end="20261211",
+            records=[first], raw_row_count=1,
+        )
+        second = self._record("2026-12-14", 4050.0)
+        second_batch, _ = save_index_quote_batch(
+            self.conn, index_code="000300", source_symbol="sh000300",
+            requested_start="20261214", requested_end="20261214",
+            records=[second], raw_row_count=1,
+        )
+        self.conn.execute(
+            "UPDATE index_quote_ingestion_batches SET quality_status='VALID' WHERE batch_id=?",
+            (second_batch,),
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
+                (first_batch,),
+            ).fetchone()[0],
+            "PENDING_REVIEW",
+        )
+        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
+
+    def test_rejected_rows_block_batch_even_when_counts_reconcile(self) -> None:
+        batch_id = self._save_quotes()
+        self.conn.execute(
+            """INSERT INTO index_quote_ingestion_rejections
+               (batch_id,source_row_index,source_row_json,rejection_reason,created_at)
+               VALUES (?,?,?,?,?)""",
+            (batch_id, 99, '{"date":"2026-12-12"}', "TEST_REJECT", "t0"),
+        )
+        self.conn.execute(
+            """UPDATE index_quote_ingestion_batches
+               SET raw_row_count=3,rejected_record_count=1 WHERE batch_id=?""",
+            (batch_id,),
+        )
+        with self.assertRaisesRegex(ValueError, "fully verified batch/source quality"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
 
 
 if __name__ == "__main__":
