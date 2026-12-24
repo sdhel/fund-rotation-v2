@@ -60,6 +60,14 @@ class LegacyIndexDatabaseMigrationTests(unittest.TestCase):
                 CREATE TRIGGER trg_legacy_batch_insert_guard
                     AFTER INSERT ON index_quote_ingestion_batches
                     BEGIN SELECT 1; END;
+                CREATE TABLE index_quote_ingestion_rejections (
+                    batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
+                    source_row_index INTEGER NOT NULL,
+                    source_row_json TEXT NOT NULL,
+                    rejection_reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(batch_id,source_row_index)
+                );
                 CREATE TABLE index_quote_ingestion_records (
                     batch_id TEXT NOT NULL REFERENCES index_quote_ingestion_batches(batch_id),
                     index_code TEXT NOT NULL,
