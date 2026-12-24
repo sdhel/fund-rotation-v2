@@ -62,3 +62,14 @@
 - 本说明是目标设计，不代表当前源码已实现。修改前重新读取本说明、细分1.10、当前源码、Schema、调用方及测试。
 - 测试至少覆盖默认PENDING_REVIEW、全部通过转VALID、明确失败转INVALID、证据不足保持PENDING_REVIEW、数量对账、SHA校验、主表匹配、跨批次重复副本一致/冲突、保留审计凭证和事务回滚。
 - 本文件当前接口清单不因本补充自动增加函数；具体接口需在读取源码后设计确认。
+
+
+## 2026-12-24 Schema与质量状态迁移补充（待实现）
+
+- 新批次质量状态显式初始化为PENDING_REVIEW；采集SUCCESS/PARTIAL仅表示采集执行结果。
+- `daily_index_quotes`、`index_quote_ingestion_records`的质量CHECK约束需支持PENDING_REVIEW，同时保留历史PENDING_CALENDAR、VALID和INVALID。
+- `index_quote_ingestion_batches.quality_status`需有明确允许值和PENDING_REVIEW默认值；历史PENDING_CALENDAR不得由Schema迁移自动改写。
+- `ingestion_validation`仍表示解析/接收PASS或REJECTED，不得当作完整来源审计结果。来源审计需结合SHA、规范化行情、主表、批次计数及所有跨批次副本核验。
+- SQLite约束迁移须保留全部历史行、主键、外键、索引、触发器和凭证；迁移前后逐表行数及按主键排序的内容哈希必须一致，执行foreign_key_check和integrity_check。
+- 新迁移由唯一migration_id/checksum管理，重复初始化幂等；历史质量复核不得混入Schema初始化。
+- 历史PENDING_CALENDAR批次须逐批复核；复核程序独立于普通采集，状态写入要保留复核前后状态、证据和数量。具体新程序编号和逐文件说明在编码前确定。
