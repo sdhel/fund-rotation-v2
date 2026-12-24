@@ -198,7 +198,7 @@ def _migrate_index_quality_constraints(conn: sqlite3.Connection) -> None:
     }
     needs_batches = (
         "DEFAULT 'PENDING_REVIEW'" not in batch_sql
-        or "CHECK(quality_status IN" not in batch_sql.replace(" ", "")
+        or "CHECK(quality_status IN" not in batch_sql
         or "PENDING_REVIEW" not in batch_sql
     )
     needs_quotes = (
