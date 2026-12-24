@@ -196,6 +196,7 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
             "UPDATE index_quote_ingestion_batches SET quality_status='VALID' WHERE batch_id=?",
             (second_batch,),
         )
+        self.conn.commit()
         self.assertEqual(
             self.conn.execute(
                 "SELECT quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
