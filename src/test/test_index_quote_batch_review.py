@@ -3,6 +3,11 @@ from __future__ import annotations
 import json
 import sqlite3
 import unittest
+import io
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from src.DT1.DT1_0.index_quote_audit import (
     IndexQuoteRecord,
@@ -14,7 +19,9 @@ from src.DT1.DT1_0.index_quote_audit import (
 from src.DT1.DT1_0.index_quote_batch_review import (
     apply_batch_report,
     build_batch_report,
+    build_batch_summary,
     list_batches,
+    main,
 )
 
 
@@ -92,6 +99,68 @@ class IndexQuoteBatchReviewTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(first["proposed_batch_quality_status"], "VALID")
         self.assertEqual(first["source_audit_status"], "PASS")
+
+
+    def test_summary_is_compact_and_preserves_full_report_sha(self) -> None:
+        batch_id = self.save(rejected=True)
+        report = build_batch_report(self.conn, batch_id)
+        original = json.dumps(report, ensure_ascii=False, sort_keys=True)
+        summary = build_batch_summary(report)
+
+        self.assertEqual(summary["report_sha256"], report["report_sha256"])
+        self.assertEqual(summary["record_quality_counts"]["VALID"], 1)
+        self.assertEqual(summary["rejection_summary"]["rejection_count"], 1)
+        self.assertNotIn("records", summary)
+        self.assertNotIn("rejections", summary)
+        self.assertNotIn("cross_batch_copy_checks", summary)
+        self.assertEqual(
+            json.dumps(report, ensure_ascii=False, sort_keys=True),
+            original,
+        )
+
+    def test_cli_default_summary_and_full_report_share_same_sha(self) -> None:
+        batch_id = self.save()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "review.db"
+            disk_conn = sqlite3.connect(db_path)
+            self.conn.backup(disk_conn)
+            disk_conn.close()
+
+            with patch(
+                "src.DT1.DT1_0.index_quote_batch_review._db_path",
+                return_value=db_path,
+            ), patch("sys.argv", ["index_quote_batch_review", "--batch-id", batch_id]):
+                summary_stdout = io.StringIO()
+                with redirect_stdout(summary_stdout):
+                    main()
+            summary = json.loads(summary_stdout.getvalue())
+            self.assertNotIn("records", summary)
+            self.assertNotIn("cross_batch_copy_checks", summary)
+
+            with patch(
+                "src.DT1.DT1_0.index_quote_batch_review._db_path",
+                return_value=db_path,
+            ), patch(
+                "sys.argv",
+                ["index_quote_batch_review", "--batch-id", batch_id, "--full-report"],
+            ):
+                full_stdout = io.StringIO()
+                with redirect_stdout(full_stdout):
+                    main()
+            full_report = json.loads(full_stdout.getvalue())
+            self.assertIn("records", full_report)
+            self.assertIn("rejections", full_report)
+            self.assertIn("cross_batch_copy_checks", full_report)
+            self.assertEqual(summary["report_sha256"], full_report["report_sha256"])
+
+    def test_full_report_cannot_be_combined_with_list_or_apply(self) -> None:
+        with patch(
+            "sys.argv",
+            ["index_quote_batch_review", "--list", "--full-report"],
+        ), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                main()
+        self.assertEqual(raised.exception.code, 2)
 
     def test_apply_updates_batch_rows_and_appends_review_log_atomically(self) -> None:
         batch_id = self.save()
