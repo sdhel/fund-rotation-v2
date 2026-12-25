@@ -443,6 +443,73 @@ def build_batch_report(conn: sqlite3.Connection, batch_id: str) -> dict[str, obj
     return {**payload, "report_sha256": _sha256(canonical)}
 
 
+def build_batch_summary(report: dict[str, object]) -> dict[str, object]:
+    """Return a compact display projection without changing the full report or its SHA."""
+    records = report.get("records", [])
+    rejections = report.get("rejections", [])
+    copy_checks = report.get("cross_batch_copy_checks", [])
+    if not isinstance(records, list) or not isinstance(rejections, list) or not isinstance(copy_checks, list):
+        raise ValueError("invalid batch report structure")
+
+    record_status_counts = {"VALID": 0, "INVALID": 0, "PENDING_REVIEW": 0}
+    reason_counts: dict[str, int] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("invalid record report entry")
+        status = str(record.get("proposed_quality_status", "UNKNOWN"))
+        record_status_counts[status] = record_status_counts.get(status, 0) + 1
+        reasons = record.get("reasons", [])
+        if isinstance(reasons, list):
+            for reason in reasons:
+                key = str(reason)
+                reason_counts[key] = reason_counts.get(key, 0) + 1
+
+    dates_with_multiple_copies = 0
+    dates_with_conflicts = 0
+    total_copies_checked = 0
+    for check in copy_checks:
+        if not isinstance(check, dict):
+            raise ValueError("invalid cross-batch copy check entry")
+        copy_count = int(check.get("copy_count", 0))
+        total_copies_checked += copy_count
+        if copy_count > 1:
+            dates_with_multiple_copies += 1
+        if check.get("all_copies_identical") is not True:
+            dates_with_conflicts += 1
+
+    batch = report.get("batch")
+    counts = report.get("counts")
+    if not isinstance(batch, dict) or not isinstance(counts, dict):
+        raise ValueError("invalid batch report metadata")
+    count_issues = report.get("count_issues", [])
+    return {
+        "report_version": report.get("report_version"),
+        "batch": dict(batch),
+        "counts": dict(counts),
+        "record_quality_counts": record_status_counts,
+        "cross_batch_copy_summary": {
+            "dates_checked": len(copy_checks),
+            "total_copies_checked": total_copies_checked,
+            "dates_with_multiple_copies": dates_with_multiple_copies,
+            "dates_with_conflicts": dates_with_conflicts,
+        },
+        "rejection_summary": {
+            "rejection_count": len(rejections),
+            "reason_codes": sorted({
+                str(item.get("rejection_reason") or "REJECTION_REASON_MISSING")
+                for item in rejections if isinstance(item, dict)
+            }),
+        },
+        "count_issues": list(count_issues) if isinstance(count_issues, list) else [],
+        "record_reason_counts": dict(sorted(reason_counts.items())),
+        "proposed_batch_quality_status": report.get("proposed_batch_quality_status"),
+        "source_audit_status": report.get("source_audit_status"),
+        "write_allowed": report.get("write_allowed"),
+        "report_sha256": report.get("report_sha256"),
+    }
+
+
+
 def apply_batch_report(
     conn: sqlite3.Connection,
     *,
@@ -542,11 +609,19 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="应用单批次复核报告，必须同时提供--batch-id")
     parser.add_argument("--report-sha256", help="apply时必须提供只读报告SHA-256")
     parser.add_argument("--confirm", action="store_true", help="明确确认单批次状态写入")
+    parser.add_argument(
+        "--full-report", action="store_true",
+        help="输出完整逐条JSON报告；仅与只读--batch-id组合",
+    )
     args = parser.parse_args()
 
     try:
-        if args.list and (args.apply or args.batch_id or args.report_sha256 or args.confirm):
-            raise ValueError("--list cannot be combined with review or apply arguments")
+        if args.list and (
+            args.apply or args.batch_id or args.report_sha256 or args.confirm or args.full_report
+        ):
+            raise ValueError("--list cannot be combined with review, full-report or apply arguments")
+        if args.full_report and (args.apply or not args.batch_id):
+            raise ValueError("--full-report requires read-only --batch-id and cannot be combined with --apply")
         if not args.apply and (args.report_sha256 or args.confirm):
             raise ValueError("--report-sha256 and --confirm are valid only with --apply")
         if not args.list and not args.batch_id:
@@ -570,7 +645,11 @@ def main() -> None:
         path = _db_path(apply=False)
         conn = _connect_readonly(path)
         try:
-            result = list_batches(conn) if args.list else build_batch_report(conn, args.batch_id)
+            if args.list:
+                result = list_batches(conn)
+            else:
+                full_report = build_batch_report(conn, args.batch_id)
+                result = full_report if args.full_report else build_batch_summary(full_report)
         finally:
             conn.close()
         print(_canonical_json(result))
