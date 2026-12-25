@@ -105,3 +105,33 @@ Schema迁移新增追加式`index_quote_batch_reviews`表。apply时：
 
 ## 2026-12-24 CI测试验收结果
 GitHub Actions `indicator-v32-tests` run #167 SUCCESS。新增批次复核测试已纳入全量测试并通过；该结果不替代用户测试数据库的实际批次盘点。
+
+## 10. CLI输出分层（2026-12-25）
+默认输出必须摘要优先，避免历史批次逐条报告直接刷屏；不得因此减少内部验收检查或改变完整报告SHA。
+
+### 10.1 默认摘要
+
+- `--list`输出精简批次列表。
+- `--batch-id <id>`先完整执行`build_batch_report`，再由纯展示函数生成摘要。
+- 摘要字段至少包括batch元信息、counts、拟定批次状态、来源审计状态、逐行状态计数、跨批次副本检查汇总、count_issues、异常原因计数、write_allowed和完整报告的report_sha256。
+- 摘要不得包含records、rejections、cross_batch_copy_checks等逐条大数组。
+- 摘要的report_sha256必须是原始完整报告的report_sha256，不能对摘要另行计算。
+
+### 10.2 完整报告
+
+- 新增`--full-report`，仅用于`--batch-id <id>`只读模式。
+- 完整报告输出字段、规范化规则和SHA计算方式完全保持现状。
+- 支持shell重定向保存完整JSON；程序本身不创建固定路径、不自动覆盖文件。
+- `--full-report`与`--list`、`--apply`互斥。
+
+### 10.3 apply回执
+
+apply仍在事务内重新生成完整报告并核对report_sha256；成功后只向stdout输出简短回执，包括batch_id、前后状态、来源审计结论、更新行数、review_id和report_sha256。完整report_json继续写入复核日志。
+
+### 10.4 实现约束
+
+- 新增纯函数构造摘要，不能修改传入的完整报告。
+- 摘要统计必须从完整报告的records、rejections和cross_batch_copy_checks实时汇总，不得使用硬编码数量。
+- 完整报告和摘要使用同一个report_sha256；报告内容及SHA版本不因展示模式变化。
+- 参数组合非法时失败关闭。
+- 不改变只读连接、正式库保护、单批次apply、事务回滚、日志追加和状态判定规则。
