@@ -85,3 +85,7 @@ GitHub Actions run #167中本测试文件纳入全量198项剩余测试并通过
 - CLI输出通过JSON解析验证。
 
 测试代码已提交GitHub main；尚未获得本次提交对应的CI运行结果。
+
+## 10. 本次CLI输出调整CI结果（2026-12-25）
+
+GitHub Actions `indicator-v32-tests` run #169，head commit `fb5070bd4608796e1abbb894677ec980f9e10b6a`，结论SUCCESS。Compile source、指标测试、交易日历测试、指数日历测试、行情审计测试、行情回补测试及剩余单元测试步骤均成功。
