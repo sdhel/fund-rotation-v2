@@ -231,5 +231,57 @@ class IndexVerifiedRunnerTests(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
 
 
+    def test_pending_calendar_batch_blocks_calculation(self) -> None:
+        batch_id = self._save_quotes()
+        self.conn.execute(
+            "UPDATE index_quote_ingestion_batches SET quality_status='PENDING_CALENDAR' WHERE batch_id=?",
+            (batch_id,),
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_results_v32").fetchone()[0], 0)
+
+    def test_invalid_batch_blocks_calculation(self) -> None:
+        batch_id = self._save_quotes()
+        self.conn.execute(
+            "UPDATE index_quote_ingestion_batches SET quality_status='INVALID' WHERE batch_id=?",
+            (batch_id,),
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_results_v32").fetchone()[0], 0)
+
+    def test_identical_duplicate_audit_copy_with_pending_batch_blocks_calculation(self) -> None:
+        self._save_quotes()
+        # The second pull stores an identical source row for the same date,
+        # but its batch remains PENDING_REVIEW. Every copy must be verified.
+        duplicate = [self._record("2026-12-14", 4050.0)]
+        duplicate_batch_id, _ = save_index_quote_batch(
+            self.conn, index_code="000300", source_symbol="sh000300",
+            requested_start="20261214", requested_end="20261214",
+            records=duplicate, raw_row_count=1,
+        )
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT quality_status FROM index_quote_ingestion_batches WHERE batch_id=?",
+                (duplicate_batch_id,),
+            ).fetchone()[0],
+            "PENDING_REVIEW",
+        )
+        with self.assertRaisesRegex(ValueError, "source and quality verification"):
+            calculate_and_save_index_technical_batch_from_db(
+                self.conn, self._run(), self.config,
+            )
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_runs").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM indicator_results_v32").fetchone()[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
