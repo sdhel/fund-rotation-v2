@@ -64,3 +64,14 @@
 
 ## 2026-12-24 CI测试结果
 GitHub Actions run #167中本测试文件纳入全量198项剩余测试并通过。尚未在用户服务器测试数据库执行。
+
+## 8. CLI摘要与完整报告输出测试（2026-12-25）
+31. 默认单批次摘要不包含records、rejections、cross_batch_copy_checks等逐条大数组；摘要仍包含counts、状态汇总、异常原因计数、write_allowed和report_sha256。
+32. 同一数据库快照下，默认摘要中的report_sha256与完整报告中的report_sha256完全一致。
+33. 完整报告模式保留全部逐条records、拒绝凭证和跨批次副本明细，不因输出分层删减报告内容。
+34. --full-report只允许与--batch-id组合；与--list或--apply组合必须失败关闭。
+35. --list只输出精简批次列表，字段和实际审计/拒绝计数准确。
+36. apply成功回执为精简结构；复核日志中保存的report_json仍为完整报告。
+37. 摘要统计由报告数组动态计算；构造摘要不得修改原始报告对象或改变其report_sha256。
+38. CLI摘要、完整报告、list和apply回执的stdout内容均为可解析JSON；错误信息输出stderr且返回非零退出码。
+
