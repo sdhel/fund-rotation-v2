@@ -303,3 +303,12 @@ CI通过仅代表自动化代码测试通过。最新文档更新提交之后没
 设计为`--list`精简列表、`--batch-id`默认摘要、`--batch-id ID --full-report`显式输出完整JSON，完整报告可由shell重定向保存。摘要SHA必须与完整报告SHA完全一致；摘要只作为展示层投影，不改变报告内容、验收规则、apply重算及复核日志。apply只输出简短回执，完整报告仍写入追加式日志。
 
 本次文档提交不代表源码已调整。等待用户确认输出设计后，再按逐文件说明修改程序和测试；在确认前不修改Python、不执行--apply、不改变数据库。
+
+## 2026-12-25 指数批次复核CLI摘要输出源码实现
+
+用户确认摘要优先方案后，已修改并提交：
+- `src/DT1/DT1_0/index_quote_batch_review.py`：新增`build_batch_summary`纯函数；默认`--batch-id`输出摘要；新增只读参数`--full-report`输出完整JSON；参数组合失败关闭。摘要包含批次元信息、计数、VALID/INVALID/PENDING_REVIEW行数、跨批次副本统计、拒绝摘要、异常原因计数、拟定状态、来源审计结论、write_allowed和完整报告SHA。
+- `src/test/test_index_quote_batch_review.py`：新增摘要不改变原报告、摘要/完整报告SHA一致、完整数组保留、CLI参数组合检查等测试。
+- 完整报告SHA计算逻辑、REPORT_VERSION、批次质量判定、apply事务及复核日志内容均未计划改变。
+- 代码提交SHA：源码`09f4a3b0974f9fec54e3f10665789580fb4451f8`；测试`fb5070bd4608796e1abbb894677ec980f9e10b6a`。
+- 后续文档同步提交后，再检查GitHub Actions本次提交结果。未取得CI结果前不得声称测试通过；服务器仍需用户手动git pull，数据库只读报告和逐批apply尚未执行。
