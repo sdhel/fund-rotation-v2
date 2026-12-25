@@ -289,3 +289,17 @@ GitHub Actions最近一次完整工作流：run 166在修复新数据库首次�
 GitHub Actions `indicator-v32-tests` run #167，head commit `55244953d15d983d0f3aff9a2ea2c1b059cfe52c`，最终SUCCESS。源码编译及所有工作流阶段均通过；最后的全量剩余测试198项全部OK。run #167修复了旧数据库迁移测试夹具未创建index_quote_ingestion_rejections表的问题。
 
 CI通过仅代表自动化代码测试通过。最新文档更新提交之后没有新增Python源码改动。服务器仍未pull，正式/测试数据库均未执行Schema迁移；17个历史批次仍未盘点或写入复核状态。
+
+## 2026-12-25 指数历史批次复核输出调整（设计已更新，待确认）
+
+用户指出单批次复核报告终端输出过长。已核对main中的`src/DT1/DT1_0/index_quote_batch_review.py`：当前`--batch-id`直接输出完整报告，包含逐条行情记录、SHA-256、主表信息和跨批次副本，确实会造成大量终端输出。
+
+已更新设计文档（仅文档，尚未修改Python源码）：
+- `doc/细分1_收集数据/细分1.10 指数历史行情采集程序设计说明.md`第16节；
+- `src/程序设计说明/逐文件/DT1/DT1_0/index_quote_batch_review.py.md`第10节；
+- `src/程序设计说明/逐文件/test/test_index_quote_batch_review.py.md`第8节；
+- `src/程序设计说明/DT1程序设计说明.md`同步输出规则。
+
+设计为`--list`精简列表、`--batch-id`默认摘要、`--batch-id ID --full-report`显式输出完整JSON，完整报告可由shell重定向保存。摘要SHA必须与完整报告SHA完全一致；摘要只作为展示层投影，不改变报告内容、验收规则、apply重算及复核日志。apply只输出简短回执，完整报告仍写入追加式日志。
+
+本次文档提交不代表源码已调整。等待用户确认输出设计后，再按逐文件说明修改程序和测试；在确认前不修改Python、不执行--apply、不改变数据库。
